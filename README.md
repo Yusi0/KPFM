@@ -102,6 +102,19 @@ python build.py --push
 
 ---
 
+## 3v3 스크림 (33)
+
+VIP 서버 3v3 기록은 **본 기록과 섞지 않는 별도 데이터**입니다. 웹의 `3v3` 탭(랭킹, 선수 상세)에서만 보이고, ELO·티어·보정값·All 통산 기록에는 들어가지 않습니다.
+
+- 원본: `data/source/scrim3v3.csv` (한 줄 = 한 선수의 한 판). 열: `Game,Date,Session,Map,TargetScore,ServerPlayers,Nickname,Team,Kills,Deaths,PlayerScore,TeamScore,OppScore,Result` (`Team`은 `Phantoms`/`Ghosts`, `Result`는 `W`/`L`)
+- 새 판은 맨 아래에 붙이고 `python build.py --check` → `python build.py --push` (본 기록과 같은 명령)
+- 생성물: `s33match.csv`, `s33board.csv`, `s33trend.csv`
+- `python s33.py`로 순위만 확인할 수 있습니다. 0킬 0데스 행은 계산과 화면에서 빠집니다.
+
+**보정 실력** (`s33.py`): 선수-판마다 `(킬 − 데스) × 30 / 목표 점수`를 관측으로 삼고, 상대팀(−1/인원)과 동료(−0.5/인원)의 수준을 함께 푸는 릿지 회귀(λ=1)입니다. 0이 평균이며 승패는 쓰지 않습니다. 5판 미만은 잠정이라 순위를 매기지 않습니다.
+
+---
+
 ## 도구
 
 | 명령 | 설명 |

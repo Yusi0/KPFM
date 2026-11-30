@@ -15,6 +15,7 @@ import time
 
 import engine
 import insight
+import s33
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_SOURCE = os.path.join(HERE, "data", "source", "matches.csv")
@@ -22,7 +23,8 @@ DEFAULT_OUT = os.path.join(HERE, "out")
 DATES_SOURCE = os.path.join(HERE, "data", "source", "rounds.csv")
 # season*.csv는 웹이 읽는 시즌별 값 (시즌마다 1500에서 새로 계산). lboard/aftercalc/insight.csv는 전 라운드 합산 값으로 디스코드 봇 호환용
 WEB_FILES = ("lboard.csv", "match.csv", "aftercalc.csv", "insight.csv",
-             "seasonboard.csv", "seasoncalc.csv", "seasoninsight.csv", "seasontrend.csv", "rounds.csv")
+             "seasonboard.csv", "seasoncalc.csv", "seasoninsight.csv", "seasontrend.csv", "rounds.csv",
+             "s33match.csv", "s33board.csv", "s33trend.csv")
 
 
 def _cell(v):
@@ -124,9 +126,18 @@ def date_rows(rows, dates):
     return [(rnd, d) for rnd, d in dates if rnd in have]
 
 
-def write_web_csvs(directory, rows, result, dates=None):
+def s33_files(directory, scrim_rows):
+    """3v3 스크림(33)의 웹용 CSV. 본 기록과 섞이지 않는 별도 파일이다."""
+    return {os.path.join(directory, name): _csv_text(header, table)
+            for name, (header, table) in s33.web_tables(scrim_rows).items()}
+
+
+def write_web_csvs(directory, rows, result, dates=None, scrim_rows=None):
     os.makedirs(directory, exist_ok=True)
+    if scrim_rows is None:
+        scrim_rows = s33.load()[0] if os.path.exists(s33.DEFAULT_SOURCE) else []
     write_all_or_nothing({
+        **s33_files(directory, scrim_rows),
         os.path.join(directory, "lboard.csv"): _csv_text(
             ["Rank", "Nickname", "Kills", "Deaths", "Wins", "Losses", "Total", "ELO", "Tier"], leaderboard_rows(result)),
         os.path.join(directory, "match.csv"): _csv_text(
@@ -174,7 +185,7 @@ def print_diff(previous, result, label):
     if removed: print("  사라진 선수:", ", ".join(removed[:20]))
 
 
-GIT_PATHS = ["data/source/matches.csv", "data/source/rounds.csv", *WEB_FILES]
+GIT_PATHS = ["data/source/matches.csv", "data/source/rounds.csv", "data/source/scrim3v3.csv", *WEB_FILES]
 
 
 def _git(*args):
@@ -235,6 +246,9 @@ def main(argv=None):
         engine.fill_round_meta(rows)
         issues += engine.validate(rows)
 
+    scrim_rows, scrim_errors = s33.load() if os.path.exists(s33.DEFAULT_SOURCE) else ([], [])
+    issues += [engine.Issue("error", f"3v3 {message}") for message in scrim_errors]
+
     errors = [i for i in issues if i.level == "error"]
     warnings = [i for i in issues if i.level == "warning"]
     for i in errors + warnings:
@@ -251,6 +265,7 @@ def main(argv=None):
     rounds = len({r.round for r in rows})
     print(f"\n✅ 검증 통과: {rounds}개 라운드, {len(rows)}행, 선수 {len(result.players)}명"
           f" (경고 {len(warnings)}건, 계산 제외 라운드 {len(result.skipped_rounds)}개 {result.skipped_rounds[:10] or ''})")
+    print(f"✅ 3v3: {len(s33.by_game(scrim_rows))}판, {len(scrim_rows)}행")
     if args.check:
         return 0
 
@@ -262,7 +277,7 @@ def main(argv=None):
     print_diff(read_previous_elos(os.path.join(target_dir, "seasonboard.csv"), sid), engine.compute(part),
                f"{'현재 웹용' if args.publish else '이전 결과'} Season {sid}")
     try:
-        write_web_csvs(target_dir, rows, result)
+        write_web_csvs(target_dir, rows, result, scrim_rows=scrim_rows)
     except FileLockedError as e:
         print(f"\n⚠ {e}")
         print("   엑셀 등에서 열려 있으면 닫고, OneDrive 동기화가 끝난 뒤 다시 실행하세요. 파일은 하나도 바꾸지 않았고 커밋/푸시도 하지 않았습니다.")

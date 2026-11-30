@@ -9,8 +9,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="ui.css?v=20261127">
-    <script src="ui.js?v=20261127"></script>
+    <link rel="stylesheet" href="ui.css?v=20261201">
+    <script src="ui.js?v=20261201"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
 
@@ -430,6 +430,11 @@
         [data-layout="wide"] .page[data-view="all"] .kdr .chart-wrap {
             height: 300px;
         }
+
+        /* 3v3: ELO 자리에 보정 실력을 보여 준다. 티어 눈금자는 없다 */
+        .page[data-view="s33"] .tier-scale {
+            display: none;
+        }
     </style>
 </head>
 
@@ -471,7 +476,7 @@
                 <p class="insight" id="statInsight" data-season-only hidden></p>
 
                 <div class="elo-block" data-season-only>
-                    <div class="elo-figure"><span class="muted">ELO</span><span class="big num" id="statElo">1500</span></div>
+                    <div class="elo-figure"><span class="muted" id="eloLabel">ELO</span><span class="big num" id="statElo">1500</span></div>
                     <div class="tier-scale">
                         <span class="num" id="scaleLow">1500</span>
                         <span class="ruler ruler-lg" id="statRuler"><i></i></span>
@@ -482,14 +487,14 @@
                 <dl class="stats">
                     <div data-season-only><dt>Rank</dt><dd id="statRank">–</dd></div>
                     <div><dt>Kills / deaths</dt><dd id="statKD">0 / 0</dd></div>
-                    <div><dt>KPR</dt><dd id="statKPR">0.0</dd></div>
+                    <div><dt id="kprLabel">KPR</dt><dd id="statKPR">0.0</dd></div>
                     <div><dt>Wins / losses</dt><dd id="statWL">0 / 0</dd></div>
                 </dl>
             </section>
 
             <section class="panel elo" data-season-only>
                 <div class="panel-head">
-                    <span class="label">ELO trend</span>
+                    <span class="label" id="eloTrendLabel">ELO trend</span>
                     <span class="hint">Drag to zoom, double-click to reset</span>
                 </div>
                 <div class="chart-wrap"><canvas id="eloTrend"></canvas></div>
@@ -553,7 +558,7 @@
                                 <th>Result</th>
                                 <th>Map</th>
                                 <th class="r">KDR (K/D)</th>
-                                <th class="r" data-season-only>ELO</th>
+                                <th class="r" data-season-only id="historyEloHead">ELO</th>
                             </tr>
                         </thead>
                         <tbody></tbody>
@@ -596,7 +601,7 @@
         </div>
     </div>
 
-    <script src="maps.js"></script>
+    <script src="maps.js?v=20261201"></script>
     <script>
         let eloChartInstance = null;
         let kdrChartInstance = null;
@@ -659,6 +664,13 @@
         let roundDates = {};    // 라운드 -> YYYY-MM-DD (rounds.csv)
         let userMatches = [];
         let viewSeason = 'all'; // 이 화면에 보이는 시즌 (고른 시즌에 기록이 없으면 기록이 있는 최신 시즌)
+        // 3v3 스크림(33): 본 기록과 섞지 않는 별도 데이터
+        let matches33 = [];
+        let board33 = {};       // 닉네임(소문자) -> { rank, rating, total, kpg, spk, ... }
+        let trend33 = [];       // s33trend.csv (판마다의 보정 실력)
+        let dates33 = {};
+        let my33 = [];
+        const is33 = () => viewSeason === UI.S33;
 
         const me = (nickname || '').trim().toLowerCase();
         const isMe = (row) => row.Nickname?.trim().toLowerCase() === me;
@@ -673,8 +685,9 @@
         Promise.all([
             required('match.csv'), required('seasonboard.csv'), required('seasoncalc.csv'),
             optional('seasoninsight.csv'), optional('seasontrend.csv'), optional('rounds.csv'),
+            optional('s33match.csv'), optional('s33board.csv'), optional('s33trend.csv'),
         ])
-            .then(([matchText, boardText, calcText, insightText, trendText, datesText]) => {
+            .then(([matchText, boardText, calcText, insightText, trendText, datesText, match33Text, board33Text, trend33Text]) => {
                 allMatches = UI.parseRows(matchText);
                 seasonBoard = UI.parseSeasonBoard(boardText);
                 seasonCalc = UI.parseRows(calcText);
@@ -682,16 +695,25 @@
                 trendRows = trendText ? UI.parseRows(trendText) : [];
                 roundDates = UI.parseRoundDates(datesText);
 
+                if (match33Text && board33Text) {
+                    matches33 = UI.parseRows(match33Text);
+                    board33 = UI.parse33Board(board33Text);
+                    trend33 = trend33Text ? UI.parseRows(trend33Text) : [];
+                    matches33.forEach(m => { dates33[m.Round] = m.Date; });
+                }
+
                 userMatches = allMatches.filter(isMe).sort((a, b) => a.Round - b.Round);
-                if (!userMatches.length) {
+                my33 = matches33.filter(isMe).sort((a, b) => a.Round - b.Round);
+                if (!userMatches.length && !my33.length) {
                     alert("유저를 찾을 수 없습니다.");
                     return;
                 }
                 const played = [...new Set(userMatches.map(m => UI.seasonOf(m.Round)))].sort();
+                const available = [...(played.length ? ['all', ...played] : []), ...(my33.length ? [UI.S33] : [])];
                 viewSeason = UI.getSeason();
-                if (viewSeason !== 'all' && !played.includes(viewSeason)) viewSeason = played[played.length - 1];
+                if (!available.includes(viewSeason)) viewSeason = played.length ? played[played.length - 1] : UI.S33;
                 UI.mountSeasonTabs(document.getElementById('seasonTabs'), (id) => { viewSeason = id; renderSeason(); },
-                    { current: viewSeason, available: ['all', ...played] });
+                    { current: viewSeason, available });
                 renderSeason();
             })
             .catch(err => {
@@ -724,12 +746,34 @@
             tierHistory = eloHistory.map((elo, idx) => (idx + 1 <= UI.PLACEMENT_GAMES ? 'Placement' : UI.tierInfo(elo).short));
         }
 
+        // 3v3: 티어 자리에 승-패(또는 잠정), ELO 자리에 보정 실력
+        function renderRating33(matches) {
+            const mine = board33[me] || { rating: NaN, total: matches.length, wins: 0, losses: 0, rank: null };
+            const provisional = mine.total < UI.S33_PROVISIONAL_BELOW;
+            document.getElementById("statTier").innerHTML = provisional
+                ? `<span class="tier placement" title="${UI.S33_PROVISIONAL_BELOW}판부터 순위"><i class="dot"></i>잠정 ${mine.total}/${UI.S33_PROVISIONAL_BELOW}</span>`
+                : `<span class="num muted">${mine.wins}승 ${mine.losses}패</span>`;
+            document.getElementById("eloLabel").innerHTML = UI.ratingLabelHTML(mine.rating);
+            document.getElementById("statElo").textContent = UI.ratingText(mine.rating);
+            const ranked = Object.values(board33).filter(p => p.rank).length;
+            document.getElementById("statRank").textContent = mine.rank ? `#${mine.rank} / ${ranked}` : `– (잠정 ${mine.total}/${UI.S33_PROVISIONAL_BELOW})`;
+
+            const byRound = new Map(trend33.filter(isMe).map(r => [r.Round, parseFloat(r.Rating)]));
+            eloHistory = matches.map(m => byRound.get(m.Round) ?? null);
+            tierHistory = [];
+        }
+
         // 고른 시즌의 경기만으로 화면 전체를 다시 그린다. 전체 보기는 통산 기록만 (ELO·티어·순위·보정값 없음)
         function renderSeason() {
             const season = viewSeason;
             const isAll = season === 'all';
-            document.querySelector('.page').dataset.view = isAll ? 'all' : 'season';
-            const list = userMatches.filter(m => UI.inSeason(m.Round, season));
+            const scrim = is33();
+            document.querySelector('.page').dataset.view = isAll ? 'all' : scrim ? 's33' : 'season';
+            const list = scrim ? my33 : userMatches.filter(m => UI.inSeason(m.Round, season));
+            document.getElementById('eloLabel').textContent = 'ELO';
+            document.getElementById('eloTrendLabel').textContent = scrim ? '보정 실력 trend' : 'ELO trend';
+            document.getElementById('historyEloHead').textContent = scrim ? 'Score' : 'ELO';
+            document.getElementById('kprLabel').textContent = scrim ? '점수/킬' : 'KPR';
 
             let kills = 0, deaths = 0, wins = 0;
             list.forEach(m => {
@@ -741,14 +785,15 @@
             const losses = games - wins;
             document.getElementById("statKD").textContent = `${kills} / ${deaths}`;
             document.getElementById("statKDR").textContent = (kills / Math.max(1, deaths)).toFixed(2);
-            document.getElementById("statKPR").textContent = (kills / Math.max(1, games)).toFixed(1);
+            const spk = scrim ? (board33[me] || {}).spk : null;
+            document.getElementById("statKPR").textContent = scrim ? (Number.isFinite(spk) ? spk : '–') : (kills / Math.max(1, games)).toFixed(1);
             document.getElementById("statWL").textContent = `${wins} / ${losses}`;
             document.getElementById("statWR").textContent = ((wins / Math.max(1, games)) * 100).toFixed(1) + "%";
             document.getElementById("statMatches").textContent = games;
             document.getElementById("statWRBar").style.setProperty('--w', `${Math.round((wins / Math.max(1, games)) * 100)}%`);
 
             // 보정값과 한 줄 설명: 그 시즌 경기만으로 푼 값
-            const stat = isAll ? null : (seasonStats[season] || {})[me];
+            const stat = isAll || scrim ? null : (seasonStats[season] || {})[me];
             const adj = stat && Number.isFinite(stat.adj) ? stat.adj : null;
             const adjLabel = document.getElementById('statAdjLabel');
             const placing = games <= UI.PLACEMENT_GAMES;
@@ -769,18 +814,27 @@
                     if (window.matchMedia("(hover: none)").matches) adjTile.classList.toggle("revealed");
                 });
             }
+            // 3v3은 보정값 칸에 K/G(목표 30점 기준)를 보여 준다
+            if (scrim) {
+                const kpg = (board33[me] || {}).kpg;
+                adjLabel.textContent = 'K/G (30점 기준)';
+                document.getElementById('statAdj').textContent = Number.isFinite(kpg) ? kpg.toFixed(1) : '–';
+            }
             const note = document.getElementById('statInsight');
             note.hidden = !(stat && stat.text);
             if (!note.hidden) note.textContent = stat.text;
 
             document.getElementById('seasonLegend').hidden = !isAll;
 
-            if (!isAll) {
+            if (scrim) {
+                renderRating33(list);
+                renderELOTrend();
+            } else if (!isAll) {
                 renderRating(season, list);
                 renderELOTrend();
             }
             renderMapStats(list);
-            renderMates(allMatches.filter(m => UI.inSeason(m.Round, season)));
+            renderMates(scrim ? matches33 : allMatches.filter(m => UI.inSeason(m.Round, season)));
             renderMatchHistory(list, isAll);
             renderKDRTrend(list, season);
         }
@@ -859,11 +913,12 @@
 
         function renderMatchHistory(matches, isAll) {
             // 시간순(오래된 것부터)으로 계산한 뒤 최신순으로 보여 준다. 번호와 ELO 변화는 보이는 범위 안에서 센다
+            const noElo = isAll || is33();
             matchHistoryList = matches.map((match, index) => {
                 const kills = parseInt(match.Kills || 0);
                 const deaths = parseInt(match.Deaths || 0);
-                const currentELO = isAll ? null : eloHistory[index];
-                const previousELO = isAll || index === 0 ? 1500 : eloHistory[index - 1];
+                const currentELO = noElo ? null : eloHistory[index];
+                const previousELO = noElo || index === 0 ? 1500 : eloHistory[index - 1];
 
                 return {
                     playNumber: index + 1,
@@ -872,7 +927,8 @@
                     deaths,
                     kdr: (kills / Math.max(1, deaths)).toFixed(2),
                     currentELO,
-                    diff: isAll ? null : currentELO - previousELO,
+                    diff: noElo ? null : currentELO - previousELO,
+                    score: match['Player Score'],
                     won: match.Team === match['Winning Team'],
                     map: mapDisplayName((match.Map || 'Unknown').toLowerCase())
                 };
@@ -899,13 +955,14 @@
             pageItems.forEach((item) => {
                 const row = document.createElement('tr');
                 if (UI.isKPT(item.round) && viewSeason === 'all') { row.className = 'kpt'; row.title = 'Season 1 · KPT scrim'; }
-                if (roundDates[item.round]) row.title = `${roundDates[item.round]}${row.title ? ' · ' + row.title : ''}`;
+                const date = (is33() ? dates33 : roundDates)[item.round];
+                if (date) row.title = `${date}${row.title ? ' · ' + row.title : ''}`;
                 row.innerHTML = `
                     <td class="num muted">#${item.playNumber}</td>
                     <td><span class="result ${item.won ? 'win' : 'loss'}"><i class="dot"></i>${item.won ? 'Win' : 'Loss'}</span></td>
                     <td class="map-name">${UI.esc(item.map)}</td>
                     <td class="r num">${item.kdr} <span class="muted kd-raw">(${item.kills}/${item.deaths})</span></td>
-                    <td class="r num" data-season-only>${item.currentELO === null ? '' : `${item.currentELO} <span class="${item.diff >= 0 ? 'positive' : 'negative'}">${item.diff >= 0 ? '+' : ''}${item.diff}</span>`}</td>
+                    <td class="r num" data-season-only>${is33() ? UI.esc(item.score) : item.currentELO === null ? '' : `${item.currentELO} <span class="${item.diff >= 0 ? 'positive' : 'negative'}">${item.diff >= 0 ? '+' : ''}${item.diff}</span>`}</td>
                 `;
                 row.addEventListener('click', () => displayMatchDetails(item.round));
                 tbody.appendChild(row);
@@ -917,6 +974,12 @@
         }
 
         function displayMatchDetails(round) {
+            if (is33()) {
+                document.getElementById('modalRoundTitle').textContent = `3v3 #${round}${dates33[round] ? ' · ' + dates33[round] : ''}`;
+                UI.renderMatchDetails(round, matches33, [], document.querySelector('#matchDetails tbody'), false, true);
+                document.getElementById('matchModal').classList.add('active');
+                return;
+            }
             document.getElementById('modalRoundTitle').textContent = `Round #${round}${roundDates[round] ? ' · ' + roundDates[round] : ''}${UI.isKPT(round) ? ' · Season 1 (KPT scrim)' : ' · Season 2'}`;
             UI.renderMatchDetails(round, allMatches, seasonCalc, document.querySelector('#matchDetails tbody'), viewSeason !== 'all');
             document.getElementById('matchModal').classList.add('active');
@@ -990,6 +1053,7 @@
             const ctx = document.getElementById('eloTrend').getContext('2d');
             if (eloChartInstance) { eloChartInstance.destroy(); eloChartInstance = null; }
             const lo = Math.min(...eloHistory), hi = Math.max(...eloHistory);
+            const scrim = is33();
             const options = baseOptions();
             options.scales = {
                 x: {
@@ -998,11 +1062,12 @@
                     ticks: { maxTicksLimit: 10, font: chartFont() },
                 },
                 y: {
-                    min: Math.floor((lo - 20) / 100) * 100,
-                    max: Math.ceil((hi + 20) / 100) * 100,
+                    ...(scrim
+                        ? { suggestedMin: Math.floor(lo - 0.5), suggestedMax: Math.ceil(hi + 0.5) }
+                        : { min: Math.floor((lo - 20) / 100) * 100, max: Math.ceil((hi + 20) / 100) * 100 }),
                     border: { display: false },
                     grid: { lineWidth: 1 },
-                    ticks: {
+                    ticks: scrim ? { maxTicksLimit: 6, font: chartFont() } : {
                         stepSize: 100,
                         font: chartFont(),
                         // 눈금 하나가 티어 하나의 시작점: 값 대신 티어 이름을 적는다
@@ -1012,7 +1077,7 @@
             };
             options.plugins.tooltip.callbacks = {
                 title: (items) => `Match #${items[0].dataIndex + 1}`,
-                label: (context) => `ELO ${context.raw} · ${tierHistory[context.dataIndex] || ''}`,
+                label: (context) => (scrim ? `보정 실력 ${UI.ratingText(context.raw)}` : `ELO ${context.raw} · ${tierHistory[context.dataIndex] || ''}`),
             };
 
             eloChartInstance = new Chart(ctx, {
@@ -1020,7 +1085,7 @@
                 data: {
                     labels: eloHistory.map((_, i) => i + 1),
                     datasets: [{
-                        label: 'ELO',
+                        label: scrim ? '보정 실력' : 'ELO',
                         data: eloHistory,
                         borderWidth: 2,
                         tension: 0.25,

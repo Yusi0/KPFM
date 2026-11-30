@@ -9,8 +9,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="ui.css?v=20261127">
-    <script src="ui.js?v=20261127"></script>
+    <link rel="stylesheet" href="ui.css?v=20261201">
+    <script src="ui.js?v=20261201"></script>
 
     <style>
         /* 앱 셸: 화면을 꽉 채우고 목록만 안에서 스크롤 */
@@ -1219,7 +1219,7 @@
                 <div class="list-head">
                     <span data-season-only>#</span>
                     <span>Player</span>
-                    <span data-season-only>Tier</span>
+                    <span data-season-only id="headTier">Tier</span>
                     <span data-k="elo" data-season-only>ELO</span>
                     <span class="r" data-all-only>Kills / deaths</span>
                     <span class="r" data-k="kdr">KDR</span>
@@ -1317,7 +1317,7 @@
         </div>
     </div>
 
-    <script src="maps.js"></script>
+    <script src="maps.js?v=20261201"></script>
     <script>
         let leaderboardData = [];
         let selectedUsers = new Set();
@@ -1329,9 +1329,13 @@
         let seasonStats = {};  // 시즌 -> 닉네임(소문자) -> { adj }
         let seasonCalc = [];   // 시즌별 라운드 ELO (경기 상세 창)
         let allNames = [];     // 전체 선수 이름 (로비 검색은 시즌과 무관)
+        // 3v3 스크림(33): 본 기록과 섞지 않는 별도 데이터 (s33match.csv, s33board.csv)
+        let matches33 = [];
+        let board33 = {};      // 닉네임(소문자) -> { rank, rating, total, kpg, ... }
+        let dates33 = {};      // 판 번호 -> YYYY-MM-DD
         // 전체 보기는 순위표가 아니라 통산 기록이라 정렬을 따로 기억한다
         let currentView = '';
-        const sortByView = { all: 'matches', season: 'elo' };
+        const sortByView = { all: 'matches', season: 'elo', s33: 'elo' };   // 3v3에서 'elo'는 보정 실력, 'adj'는 K/G 열이다
         let currentSort = 'elo';
         // 배치 제외 (기본 켜짐). 검색 중이거나 로비에 넣은 선수는 항상 보인다
         let hidePlacement = true;
@@ -1442,6 +1446,9 @@
                 // 날짜와 보정값은 없어도 나머지는 정상 동작
                 const datesPromise = fetch(`rounds.csv${timestamp}`).then(r => (r.ok ? r.text() : '')).catch(() => '');
                 const insightPromise = fetch(`seasoninsight.csv${timestamp}`).then(r => (r.ok ? r.text() : '')).catch(() => '');
+                // 3v3 파일이 없어도 본 순위표는 동작한다 (탭만 꺼진다)
+                const optional = (name) => fetch(`${name}${timestamp}`).then(r => (r.ok ? r.text() : '')).catch(() => '');
+                const s33Promise = Promise.all([optional('s33match.csv'), optional('s33board.csv')]);
                 const load = async (name) => {
                     const r = await fetch(`${name}${timestamp}`);
                     if (!r.ok) throw new Error(`${name} ${r.status}`);
@@ -1457,10 +1464,19 @@
                 seasonCalc = UI.parseRows(calcText);
                 seasonStats = UI.parseSeasonInsights(await insightPromise);
                 roundDates = UI.parseRoundDates(await datesPromise);
+                const [match33Text, board33Text] = await s33Promise;
+                if (match33Text && board33Text) {
+                    matches33 = UI.parseRows(match33Text).reverse();
+                    board33 = UI.parse33Board(board33Text);
+                    matches33.forEach(m => { dates33[m.Round] = m.Date; });
+                    allNames = [...new Set([...allNames, ...matches33.map(m => m.Nickname)])];
+                } else if (UI.getSeason() === UI.S33) {
+                    UI.setSeason(UI.LATEST_SEASON);
+                }
                 UI.mountSeasonTabs(document.getElementById('seasonTabs'), () => {
                     applySeason();
                     recalcAndRender();
-                });
+                }, { available: matches33.length ? undefined : ['all', ...UI.SEASONS.map(x => x.id)] });
                 applySeason();
 
             } catch (err) {
@@ -1528,6 +1544,11 @@
         function syncSortUI() {
             document.querySelectorAll('#customSortOptions .custom-option').forEach(opt => {
                 const value = opt.getAttribute('data-value');
+                if (value === 'elo' || value === 'adj') {
+                    const label = value === 'elo' ? (is33() ? '보정 실력' : 'ELO') : (is33() ? 'K/G' : '보정값');
+                    opt.textContent = label;
+                    opt.setAttribute('data-short', label);
+                }
                 opt.style.display = currentView === 'all' && (value === 'elo' || value === 'adj') ? 'none' : '';
                 opt.classList.toggle('active', value === currentSort);
                 if (value === currentSort) document.querySelector('#customSortTrigger span').textContent = opt.getAttribute('data-short');
@@ -1538,18 +1559,49 @@
             dirBtn.setAttribute('aria-label', sortDesc ? 'Sort descending' : 'Sort ascending');
         }
 
+        const is33 = () => currentView === 's33';
+        // 순위를 매기기에 판 수가 모자란 선수 (시즌: 배치, 3v3: 잠정)
+        const isPlacing = (p) => is33() ? p.matches < UI.S33_PROVISIONAL_BELOW : p.matches <= UI.PLACEMENT_GAMES;
+
+        // 열 제목: 3v3은 같은 자리에 기록, 보정 실력, K/G를 보여 준다
+        let seasonAdjHead = '';
+        function syncHead() {
+            const eloHead = document.querySelector('.list-head [data-k="elo"]');
+            const adjHead = document.querySelector('.list-head [data-k="adj"]');
+            if (!seasonAdjHead) seasonAdjHead = adjHead.innerHTML;
+            document.getElementById('headTier').textContent = is33() ? 'Record' : 'Tier';
+            eloHead.innerHTML = is33() ? UI.ratingLabelHTML() : 'ELO';
+            adjHead.innerHTML = is33() ? '<span title="한 판 평균 킬 (목표 30점 기준)">K/G</span>' : seasonAdjHead;
+        }
+
         // 고른 시즌의 경기만으로 목록을 다시 만든다. ELO·티어·보정값은 시즌 값이고, 전체 보기에는 없다
         function applySeason() {
             const season = UI.getSeason();
             const isAll = season === 'all';
-            const view = isAll ? 'all' : 'season';
+            const view = isAll ? 'all' : season === UI.S33 ? 's33' : 'season';
             if (view !== currentView) {
                 currentView = view;
                 currentSort = sortByView[view];
                 sortDesc = true;
             }
             syncSortUI();
+            syncHead();
             document.querySelector('.board').dataset.view = view;
+            const legend = document.getElementById('seasonLegend');
+            if (legend) legend.hidden = !isAll;
+
+            if (view === 's33') {
+                processMatches(matches33);
+                leaderboardData.forEach(p => {
+                    const e = board33[p.nickname.toLowerCase()] || {};
+                    p.rating = Number.isFinite(e.rating) ? e.rating : 0;
+                    p.kpg = Number.isFinite(e.kpg) ? e.kpg : 0;
+                    p.rank = e.rank || 'N/A';
+                });
+                leaderboardData.sort((a, b) => b.rating - a.rating);
+                finishApply(false);
+                return;
+            }
 
             processMatches(allMatches.filter(m => UI.inSeason(m.Round, season)));
             leaderboardData.forEach(p => {
@@ -1570,9 +1622,10 @@
                 p.rank = (p.matches > UI.PLACEMENT_GAMES && p.elo > 0) ? rankCounter++ : 'N/A';
             });
 
-            const legend = document.getElementById('seasonLegend');
-            if (legend) legend.hidden = !isAll;
+            finishApply(isAll);
+        }
 
+        function finishApply(isAll) {
             refreshLeaderboard();
 
             document.getElementById('playerCount').innerText = leaderboardData.length;
@@ -1582,38 +1635,30 @@
 
         function renderLeaderboard(data) {
             const dir = sortDesc ? 1 : -1;
+            // 지금 정렬 기준의 값 (3v3에서는 'elo'가 보정 실력, 'adj'가 K/G)
+            const metric = (p) => currentSort === 'kdr' ? p.kills / Math.max(1, p.deaths)
+                : currentSort === 'adj' ? (is33() ? p.kpg : p.adj == null ? -Infinity : p.adj)
+                : currentSort === 'winrate' ? (p.matches > 0 ? p.wins / p.matches : 0)
+                : currentSort === 'matches' ? (p.matches || 0)
+                : is33() ? p.rating : (p.elo || 0);
             data.sort((a, b) => {
                 const aSelected = selectedUsers.has(a.nickname);
                 const bSelected = selectedUsers.has(b.nickname);
                 if (aSelected && !bSelected) return -1;
                 if (!aSelected && bSelected) return 1;
 
-                if (currentSort === 'kdr') {
-                    return dir * ((b.kills / Math.max(1, b.deaths)) - (a.kills / Math.max(1, a.deaths)));
-                } else if (currentSort === 'adj') {
-                    const av = x => (x.adj == null ? -Infinity : x.adj);
-                    return dir * (av(b) - av(a));
-                } else if (currentSort === 'winrate') {
-                    const wrA = a.matches > 0 ? (a.wins / a.matches) : 0;
-                    const wrB = b.matches > 0 ? (b.wins / b.matches) : 0;
-                    return dir * (wrB - wrA);
-                } else if (currentSort === 'matches') {
+                if (currentSort === 'matches') {
                     return dir * ((b.matches || 0) - (a.matches || 0) || (b.kills + b.deaths) - (a.kills + a.deaths));
                 }
-                return dir * ((b.elo || 0) - (a.elo || 0));
+                return dir * (metric(b) - metric(a));
             });
 
             // 순위(#)는 현재 정렬 기준의 값으로 매긴다: 값이 높은 쪽이 1위. 화살표 방향이나 검색, 로비 선택과는 무관하다.
             // ELO 정렬에서만 배치중(5경기 이하) 선수가 순위 없이 '–'. 다른 정렬은 모두 번호를 매긴다 (1 2 3 4 ...)
-            const metric = (p) => currentSort === 'kdr' ? p.kills / Math.max(1, p.deaths)
-                : currentSort === 'adj' ? (p.adj == null ? -Infinity : p.adj)
-                : currentSort === 'winrate' ? (p.matches > 0 ? p.wins / p.matches : 0)
-                : currentSort === 'matches' ? (p.matches || 0)
-                : (p.elo || 0);
             const rankOf = new Map();
             leaderboardData
                 .filter(p => (currentSort === 'elo' ? p.rank !== 'N/A'
-                    : !(hidePlacement && p.matches <= UI.PLACEMENT_GAMES) && !(currentSort === 'adj' && p.adj == null)))
+                    : !(hidePlacement && isPlacing(p)) && !(currentSort === 'adj' && !is33() && p.adj == null)))
                 .sort((a, b) => metric(b) - metric(a))
                 .forEach((p, i) => rankOf.set(p.nickname, i + 1));
 
@@ -1622,14 +1667,14 @@
             const board = container.closest('.board');
             if (board) board.dataset.sort = currentSort;
 
-            const placing = (p) => p.matches <= UI.PLACEMENT_GAMES;
+            const placing = isPlacing;
             const visible = data.filter(p => !hidePlacement || searchQuery || !placing(p) || selectedUsers.has(p.nickname));
             const hiddenCount = data.length - visible.length;
             document.getElementById('filterInfo').textContent = hiddenCount > 0
-                ? `${visible.length} players · ${hiddenCount} in placement hidden`
+                ? `${visible.length} players · ${hiddenCount} ${is33() ? 'provisional' : 'in placement'} hidden`
                 : `${visible.length} players`;
             const toggleBtn = document.getElementById('placementToggle');
-            toggleBtn.textContent = hidePlacement ? 'Show placement' : 'Hide placement';
+            toggleBtn.textContent = `${hidePlacement ? 'Show' : 'Hide'} ${is33() ? 'provisional' : 'placement'}`;
             toggleBtn.onclick = () => {
                 hidePlacement = !hidePlacement;
                 try { localStorage.setItem('hidePlacement', hidePlacement ? '1' : '0'); } catch (e) { /* 무시 */ }
@@ -1656,11 +1701,19 @@
                 const adjHTML = isAll ? ''
                     : `<div class="cell c-adj num${placing(player) ? ' is-placement' : ''}" data-label="보정값"${placing(player) ? ' title="배치 중이라 참고용입니다"' : ''}>${player.adj == null ? '–' : UI.adjIndex(player.adj)}</div>`;
 
+                // 3v3: 티어 자리에 승-패(또는 잠정), ELO 자리에 보정 실력, 보정값 자리에 K/G
+                const head33 = () => {
+                    const record = placing(player)
+                        ? `<span class="tier placement" title="${UI.S33_PROVISIONAL_BELOW}판부터 순위"><i class="dot"></i>잠정 ${player.matches}/${UI.S33_PROVISIONAL_BELOW}</span>`
+                        : `<span class="num muted">${player.wins}–${player.losses}</span>`;
+                    return `<span class="c-rank">${rankOf.get(player.nickname) ?? '–'}</span>${nameHTML}<span class="c-tier">${record}</span>`;
+                };
+
                 row.innerHTML = `
-                    <div class="row-head">${headHTML}</div>
-                    ${eloHTML}
+                    <div class="row-head">${is33() ? head33() : headHTML}</div>
+                    ${is33() ? `<div class="cell c-elo" data-label="보정 실력"><span class="num">${UI.ratingText(player.rating)}</span></div>` : eloHTML}
                     <div class="cell c-kdr num" data-label="KDR">${kdr}</div>
-                    ${adjHTML}
+                    ${is33() ? `<div class="cell c-adj num" data-label="K/G">${player.kpg.toFixed(1)}</div>` : adjHTML}
                     <div class="cell c-wr num" data-label="Win rate">${winRate}<i class="wr-bar" style="--w:${winPct}%"></i></div>
                     <div class="cell c-matches num" data-label="Matches">${player.matches}</div>
                 `;
@@ -1758,7 +1811,71 @@
         }
 
         // 팀 배정 (알고리즘은 그대로: ELO 내림차순으로 합이 작은 쪽에 한 명씩)
+        // 3v3 팀 나누기: 보정 실력은 음수가 있어서 모든 분할을 비교해 평균 차이가 가장 작은 것을 고른다 (기록이 없으면 0)
+        function split33(players) {
+            const size = Math.ceil(players.length / 2);
+            const total = players.reduce((sum, p) => sum + p.value, 0);
+            let best = null;
+            const pick = (start, chosen, sum) => {
+                if (chosen.length === size) {
+                    const gap = Math.abs(sum / size - (total - sum) / (players.length - size));
+                    if (!best || gap < best.gap) best = { gap, chosen: [...chosen] };
+                    return;
+                }
+                for (let i = start; i <= players.length - (size - chosen.length); i++) {
+                    chosen.push(i);
+                    pick(i + 1, chosen, sum + players[i].value);
+                    chosen.pop();
+                }
+            };
+            // 인원이 짝수면 첫 선수를 1팀에 고정한다 (같은 분할을 두 번 보지 않는다)
+            if (players.length % 2 === 0) pick(1, [0], players[0].value); else pick(0, [], 0);
+            return [players.filter((_p, i) => best.chosen.includes(i)), players.filter((_p, i) => !best.chosen.includes(i))];
+        }
+
+        function showSquads(team1, team2, avg1, avg2, format, base, unit) {
+            const fill = (containerId, team) => {
+                const container = document.getElementById(containerId);
+                container.innerHTML = '';
+                team.forEach(p => {
+                    const div = document.createElement('div');
+                    div.innerHTML = `<span>${UI.esc(p.nickname)}</span><span class="num muted">${p.text}</span>`;
+                    container.appendChild(div);
+                });
+            };
+            fill('team1List', team1);
+            fill('team2List', team2);
+            document.querySelectorAll('.squad-avg span:first-child').forEach(el => { el.textContent = `Avg ${unit}`; });
+            document.querySelector('#lobbyModal .diff span').textContent = `Avg ${unit} difference`;
+            document.getElementById('team1Avg').innerText = format(avg1);
+            document.getElementById('team2Avg').innerText = format(avg2);
+            // 인원이 다른 팀(예: 4명 대 3명)에서도 의미가 있도록 합계가 아니라 평균의 차이를 보여 준다
+            document.getElementById('eloDiff').innerText = unit === 'ELO' ? Math.abs(avg1 - avg2) : Math.abs(avg1 - avg2).toFixed(2);
+
+            // 좌우 대칭 막대: 평균을 같은 기준선에서 비교한다
+            const top = Math.max(avg1, avg2) - base || 1;
+            document.getElementById('versusLeft').innerText = format(avg1);
+            document.getElementById('versusRight').innerText = format(avg2);
+            document.getElementById('barLeft').style.width = `${((avg1 - base) / top) * 100}%`;
+            document.getElementById('barRight').style.width = `${((avg2 - base) / top) * 100}%`;
+
+            document.getElementById('lobbyModal').classList.add('active');
+        }
+
         function balanceTeams() {
+            if (UI.getSeason() === UI.S33) {
+                if (selectedUsers.size > 16) { alert('3v3 팀 나누기는 16명까지 가능합니다.'); return; }
+                document.getElementById('lobbyTitle').textContent = 'Balanced squads · 3v3 보정 실력';
+                const players = Array.from(selectedUsers).map(nickname => {
+                    const e = board33[nickname.toLowerCase()];
+                    const value = e && Number.isFinite(e.rating) ? e.rating : 0;
+                    return { nickname, value, text: e ? UI.ratingText(value) : 'N/A' };
+                }).sort((a, b) => b.value - a.value);
+                const [one, two] = split33(players);
+                const avg = (team) => team.reduce((sum, p) => sum + p.value, 0) / Math.max(1, team.length);
+                showSquads(one, two, avg(one), avg(two), UI.ratingText, Math.min(avg(one), avg(two), 0) - 2, '보정 실력');
+                return;
+            }
             const season = UI.getSeason() === 'all' ? UI.LATEST_SEASON : UI.getSeason();
             document.getElementById('lobbyTitle').textContent = `Balanced squads · ${UI.seasonLabel(season)} ELO`;
             const players = Array.from(selectedUsers).map(nickname => {
@@ -1784,34 +1901,11 @@
                 }
             });
 
-            const fill = (containerId, team) => {
-                const container = document.getElementById(containerId);
-                container.innerHTML = '';
-                team.forEach(p => {
-                    const div = document.createElement('div');
-                    div.innerHTML = `<span>${UI.esc(p.nickname)}</span><span class="num muted">${p.elo || 'N/A'}</span>`;
-                    container.appendChild(div);
-                });
-            };
-            fill('team1List', team1);
-            fill('team2List', team2);
-
             const avg1 = team1.length > 0 ? Math.round(sum1 / team1.length) : 0;
             const avg2 = team2.length > 0 ? Math.round(sum2 / team2.length) : 0;
-            document.getElementById('team1Avg').innerText = avg1;
-            document.getElementById('team2Avg').innerText = avg2;
-            // 인원이 다른 팀(예: 4명 대 3명)에서도 의미가 있도록 합계가 아니라 평균의 차이를 보여 준다
-            document.getElementById('eloDiff').innerText = Math.abs(avg1 - avg2);
-
-            // 좌우 대칭 막대: 평균 ELO를 같은 기준선에서 비교한다 (기준선 = 둘 중 낮은 값과 1500 중 작은 쪽에서 200점 아래)
-            const base = Math.min(avg1, avg2, 1500) - 200;
-            const top = Math.max(avg1, avg2) - base || 1;
-            document.getElementById('versusLeft').innerText = avg1;
-            document.getElementById('versusRight').innerText = avg2;
-            document.getElementById('barLeft').style.width = `${((avg1 - base) / top) * 100}%`;
-            document.getElementById('barRight').style.width = `${((avg2 - base) / top) * 100}%`;
-
-            document.getElementById('lobbyModal').classList.add('active');
+            const named = (team) => team.map(p => ({ nickname: p.nickname, text: p.elo || 'N/A' }));
+            // 막대 기준선 = 둘 중 낮은 값과 1500 중 작은 쪽에서 200점 아래
+            showSquads(named(team1), named(team2), avg1, avg2, String, Math.min(avg1, avg2, 1500) - 200, 'ELO');
         }
 
         document.getElementById('closeLobbyModal').onclick = () => {
@@ -1854,7 +1948,7 @@
                 row.innerHTML = `
                     <span class="round-id">#${r.round}</span>
                     <span class="round-map">${UI.esc(mapDisplayName(r.map))}</span>
-                    <span class="round-date" title="${roundDates[r.round] || ''}">${UI.dateShort(roundDates[r.round])}</span>
+                    <span class="round-date" title="${dateOf(r.round) || ''}">${UI.dateShort(dateOf(r.round))}</span>
                     <span class="round-winner team"><i class="team-mark team-${team}"></i>${team === 1 ? 'Phantom' : 'Ghost'} win</span>
                 `;
                 container.appendChild(row);
@@ -1865,7 +1959,16 @@
             document.getElementById('nextRoundPageBtn').disabled = (currentRoundPage === totalPages);
         }
 
+        const dateOf = (round) => (is33() ? dates33 : roundDates)[round];
+
         function displayMatchDetails(round) {
+            const body = document.querySelector('#matchDetails tbody');
+            if (is33()) {
+                document.getElementById('modalRoundTitle').textContent = `3v3 #${round}${dates33[round] ? ' · ' + dates33[round] : ''}`;
+                UI.renderMatchDetails(round, matches33, [], body, false, true);
+                document.getElementById('matchModal').classList.add('active');
+                return;
+            }
             document.getElementById('modalRoundTitle').textContent = `Round #${round}${roundDates[round] ? ' · ' + roundDates[round] : ''}${UI.isKPT(round) ? ' · Season 1 (KPT scrim)' : ' · Season 2'}`;
             UI.renderMatchDetails(round, allMatches, seasonCalc, document.querySelector('#matchDetails tbody'), UI.getSeason() !== 'all');
             document.getElementById('matchModal').classList.add('active');

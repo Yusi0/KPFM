@@ -94,28 +94,32 @@
         const s = SEASONS.find(x => x.id === id);
         return !!s && Number(round) >= s.first && Number(round) <= s.last;
     };
-    const seasonLabel = (id) => (SEASONS.find(x => x.id === id) || {}).name || 'All';
+    const seasonLabel = (id) => (id === '3v3' ? '3v3' : (SEASONS.find(x => x.id === id) || {}).name || 'All');
     const seasonOf = (round) => (SEASONS.find(s => inSeason(round, s.id)) || {}).id;
     const LATEST_SEASON = SEASONS[SEASONS.length - 1].id;
-    // 고른 시즌은 두 화면이 함께 쓴다 ('all' | '1' | '2'). 처음에는 진행 중인 시즌
+    // 3v3 스크림(33): 시즌과 별개의 기록. ELO 없이 보정 실력(s33board.csv)만 쓰고 본 기록과 섞지 않는다 (s33.py)
+    const S33 = '3v3';
+    const S33_PROVISIONAL_BELOW = 5; // s33.py의 PROVISIONAL_BELOW와 같아야 한다
+    // 고른 시즌은 두 화면이 함께 쓴다 ('all' | '1' | '2' | '3v3'). 처음에는 진행 중인 시즌
     function getSeason() {
         try {
             const v = localStorage.getItem('season');
-            if (v === 'all' || SEASONS.some(s => s.id === v)) return v;
+            if (v === 'all' || v === S33 || SEASONS.some(s => s.id === v)) return v;
         } catch (e) { /* 저장소가 막혀도 동작 */ }
         return LATEST_SEASON;
     }
     function setSeason(id) {
         try { localStorage.setItem('season', id); } catch (e) { /* 무시 */ }
     }
-    // All / Season 1 / Season 2 탭을 el 안에 그린다. 고르면 onChange(id)
+    // All / Season 1 / Season 2 / 3v3 탭을 el 안에 그린다. 고르면 onChange(id)
     // options.current: 처음 눌린 탭 (없으면 저장된 값), options.available: 고를 수 있는 탭 (없으면 전부)
     function mountSeasonTabs(el, onChange, options) {
         const { current = getSeason(), available } = options || {};
-        const items = [{ id: 'all', name: 'All', sub: 'Career record · no ELO' }, ...SEASONS];
+        const items = [{ id: 'all', name: 'All', sub: 'Career record · no ELO' }, ...SEASONS,
+            { id: S33, name: '3v3', sub: 'Scrim 33 · separate stats' }];
         el.innerHTML = items.map(s => {
             const off = !!available && !available.includes(s.id);
-            const range = off ? 'No matches' : s.id === 'all' ? s.sub : `Rounds ${s.first}${s.last === Infinity ? '+' : '–' + s.last} · ${s.sub}`;
+            const range = off ? 'No matches' : s.id === 'all' || s.id === S33 ? s.sub : `Rounds ${s.first}${s.last === Infinity ? '+' : '–' + s.last} · ${s.sub}`;
             return `<button type="button" data-season="${s.id}" aria-pressed="${s.id === current}" title="${range}"${off ? ' disabled' : ''}>${s.name}</button>`;
         }).join('');
         el.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => {
@@ -176,10 +180,12 @@
         return { elo, diff: elo - (before ? parseInt(before.ELO || 1500) : 1500) };
     }
 
-    // showElo가 false면(전체 보기) ELO 열과 MVP 표시를 감춘다
-    function renderMatchDetails(round, allMatches, allAftercalc, tbody, showElo) {
+    // showElo가 false면(전체 보기) ELO 열과 MVP 표시를 감춘다. showScore면(3v3) 같은 칸에 개인 점수를 보여 준다
+    function renderMatchDetails(round, allMatches, allAftercalc, tbody, showElo, showScore) {
         tbody.innerHTML = '';
-        tbody.closest('table')?.classList.toggle('no-elo', !showElo);
+        tbody.closest('table')?.classList.toggle('no-elo', !showElo && !showScore);
+        const lastLabel = showScore ? 'Score' : 'ELO';
+        tbody.closest('table')?.querySelectorAll('thead th').forEach((th, i) => { if (i % 4 === 3) th.textContent = lastLabel; });
         const players = allMatches.filter(p => String(p.Round) === String(round));
         const sides = [1, 2].map(team => {
             const list = players.filter(p => p.Team === String(team)).map(p => ({ p, ...eloChange(allAftercalc, p.Nickname, round) }));
@@ -195,7 +201,7 @@
             return `<td class="name${x.p.Nickname === side.mvp ? ' mvp' : ''}" data-nickname="${esc(x.p.Nickname)}"${x.p.Nickname === side.mvp ? ' title="MVP: ELO gain"' : ''}>${esc(x.p.Nickname)}</td>
                     <td class="num">${esc(x.p.Kills || '0')}</td>
                     <td class="num">${esc(x.p.Deaths || '0')}</td>
-                    <td class="num">${x.elo} <span class="${x.diff >= 0 ? 'positive' : 'negative'}">${sign}${x.diff}</span></td>`;
+                    <td class="num">${showScore ? esc(x.p['Player Score']) : `${x.elo} <span class="${x.diff >= 0 ? 'positive' : 'negative'}">${sign}${x.diff}</span>`}</td>`;
         };
 
         const wire = (tr) => {
@@ -213,7 +219,7 @@
             [['Phantom', 1], ['Ghost', 2]].forEach(([label, team], si) => {
                 const head = document.createElement('tr');
                 head.className = 'team-row';
-                head.innerHTML = `<td><span class="team"><i class="team-mark team-${team}"></i>${label}</span></td><td class="r">K</td><td class="r">D</td><td>ELO</td>`;
+                head.innerHTML = `<td><span class="team"><i class="team-mark team-${team}"></i>${label}</span></td><td class="r">K</td><td class="r">D</td><td>${lastLabel}</td>`;
                 tbody.appendChild(head);
                 sides[si].list.forEach((_x, i) => {
                     const tr = document.createElement('tr');
@@ -256,6 +262,23 @@
             <p>5경기 이하는 평균 쪽으로 당겨지므로 참고만 하세요.</p>`;
     }
 
+    // ---- 3v3 보정 실력 (s33board.csv): 0이 평균인 값. 점선 밑줄을 누르면 설명이 뜬다
+    function ratingText(value) {
+        const v = parseFloat(value);
+        return Number.isFinite(v) ? `${v > 0 ? '+' : ''}${v.toFixed(2)}` : '–';
+    }
+    function ratingLabelHTML(value) {
+        return `<button type="button" class="adj" data-kind="s33" data-adj="${esc(value ?? '')}" aria-haspopup="true">보정 실력</button>`;
+    }
+    function ratingExplain(value) {
+        const v = parseFloat(value);
+        const mine = Number.isFinite(v) ? ` 이 선수는 ${ratingText(v)}입니다.` : '';
+        return `<strong>보정 실력 (3v3)</strong>
+            <p>상대와 팀원의 수준을 감안한 한 판의 킬 − 데스 차이입니다. 목표 점수 30점 기준으로 환산하며 0이 평균입니다.${mine}</p>
+            <p>ELO나 보정값과는 다른 계산이고 3v3 기록만 씁니다. 승패는 쓰지 않습니다.</p>
+            <p>${S33_PROVISIONAL_BELOW}판 미만은 잠정이라 순위를 매기지 않습니다.</p>`;
+    }
+
     let popover = null;
     let popoverOwner = null;
     function closePopover() {
@@ -276,7 +299,8 @@
         popover = document.createElement('div');
         popover.className = 'pop';
         popover.setAttribute('role', 'tooltip');
-        popover.innerHTML = adjExplain(target.getAttribute('data-adj'));
+        const explain = target.getAttribute('data-kind') === 's33' ? ratingExplain : adjExplain;
+        popover.innerHTML = explain(target.getAttribute('data-adj'));
         document.body.appendChild(popover);
         popoverOwner = target;
         const r = target.getBoundingClientRect();
@@ -335,5 +359,19 @@
         return map;
     }
 
-    window.UI = { SEASONS, inSeason, seasonLabel, getSeason, setSeason, mountSeasonTabs, seasonOf, LATEST_SEASON, parseRows, parseSeasonBoard, parseSeasonInsights, parseRoundDates, dateShort, adjHTML, adjIndex, closePopover, icon, tierInfo, tierShort, tierHTML, rulerHTML, esc, cssVar, goToPlayer, renderMatchDetails, TIERS, PLACEMENT_GAMES, KPT_LAST_ROUND, isKPT };
+    // s33board.csv → { 닉네임(소문자): { rank, rating, total, wins, losses, kills, deaths, kpg, spk } }
+    function parse33Board(text) {
+        const map = {};
+        parseRows(text).forEach(o => {
+            if (!o.Nickname) return;
+            map[o.Nickname.toLowerCase()] = {
+                nickname: o.Nickname, rank: parseInt(o.Rank, 10) || null, rating: parseFloat(o.Rating),
+                total: parseInt(o.Total, 10) || 0, wins: parseInt(o.Wins, 10) || 0, losses: parseInt(o.Losses, 10) || 0,
+                kills: parseInt(o.Kills, 10) || 0, deaths: parseInt(o.Deaths, 10) || 0, kpg: parseFloat(o.KPG), spk: parseInt(o.ScorePerKill, 10),
+            };
+        });
+        return map;
+    }
+
+    window.UI = { S33, S33_PROVISIONAL_BELOW, parse33Board, ratingText, ratingLabelHTML, SEASONS, inSeason, seasonLabel, getSeason, setSeason, mountSeasonTabs, seasonOf, LATEST_SEASON, parseRows, parseSeasonBoard, parseSeasonInsights, parseRoundDates, dateShort, adjHTML, adjIndex, closePopover, icon, tierInfo, tierShort, tierHTML, rulerHTML, esc, cssVar, goToPlayer, renderMatchDetails, TIERS, PLACEMENT_GAMES, KPT_LAST_ROUND, isKPT };
 })();

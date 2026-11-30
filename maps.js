@@ -11,6 +11,8 @@ const MAP_NAMES = {
     suburbia: "Suburbia",
     bazaar: "Bazaar",
     mall: "Mall",
+    desert1: "Desert 1v1",   // 3v3 스크림(33)에서 쓰는 작은 맵
+    bazaar1: "Bazaar 1v1",
 };
 
 function mapDisplayName(raw) {
