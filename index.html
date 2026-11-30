@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="ui.css?v=20261201">
-    <script src="ui.js?v=20261201"></script>
+    <script src="ui.js?v=20261201b"></script>
 
     <style>
         /* 앱 셸: 화면을 꽉 채우고 목록만 안에서 스크롤 */
@@ -1704,7 +1704,7 @@
                 // 3v3: 티어 자리에 승-패(또는 잠정), ELO 자리에 보정 실력, 보정값 자리에 K/G
                 const head33 = () => {
                     const record = placing(player)
-                        ? `<span class="tier placement" title="${UI.S33_PROVISIONAL_BELOW}판부터 순위"><i class="dot"></i>잠정 ${player.matches}/${UI.S33_PROVISIONAL_BELOW}</span>`
+                        ? `<span class="tier placement" title="${UI.S33_PROVISIONAL_BELOW}판부터 순위"><i class="dot"></i>Provisional ${player.matches}/${UI.S33_PROVISIONAL_BELOW}</span>`
                         : `<span class="num muted">${player.wins}–${player.losses}</span>`;
                     return `<span class="c-rank">${rankOf.get(player.nickname) ?? '–'}</span>${nameHTML}<span class="c-tier">${record}</span>`;
                 };
@@ -1865,7 +1865,7 @@
         function balanceTeams() {
             if (UI.getSeason() === UI.S33) {
                 if (selectedUsers.size > 16) { alert('3v3 팀 나누기는 16명까지 가능합니다.'); return; }
-                document.getElementById('lobbyTitle').textContent = 'Balanced squads · 3v3 보정 실력';
+                document.getElementById('lobbyTitle').textContent = 'Balanced squads · 3v3 rating';
                 const players = Array.from(selectedUsers).map(nickname => {
                     const e = board33[nickname.toLowerCase()];
                     const value = e && Number.isFinite(e.rating) ? e.rating : 0;
@@ -1873,7 +1873,7 @@
                 }).sort((a, b) => b.value - a.value);
                 const [one, two] = split33(players);
                 const avg = (team) => team.reduce((sum, p) => sum + p.value, 0) / Math.max(1, team.length);
-                showSquads(one, two, avg(one), avg(two), UI.ratingText, Math.min(avg(one), avg(two), 0) - 2, '보정 실력');
+                showSquads(one, two, avg(one), avg(two), UI.ratingText, Math.min(avg(one), avg(two), 0) - 2, 'rating');
                 return;
             }
             const season = UI.getSeason() === 'all' ? UI.LATEST_SEASON : UI.getSeason();

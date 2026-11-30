@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="ui.css?v=20261201">
-    <script src="ui.js?v=20261201"></script>
+    <script src="ui.js?v=20261201b"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
 
@@ -751,12 +751,12 @@
             const mine = board33[me] || { rating: NaN, total: matches.length, wins: 0, losses: 0, rank: null };
             const provisional = mine.total < UI.S33_PROVISIONAL_BELOW;
             document.getElementById("statTier").innerHTML = provisional
-                ? `<span class="tier placement" title="${UI.S33_PROVISIONAL_BELOW}판부터 순위"><i class="dot"></i>잠정 ${mine.total}/${UI.S33_PROVISIONAL_BELOW}</span>`
-                : `<span class="num muted">${mine.wins}승 ${mine.losses}패</span>`;
+                ? `<span class="tier placement" title="${UI.S33_PROVISIONAL_BELOW}판부터 순위"><i class="dot"></i>Provisional ${mine.total}/${UI.S33_PROVISIONAL_BELOW}</span>`
+                : `<span class="tier">${mine.wins}W · ${mine.losses}L</span>`;
             document.getElementById("eloLabel").innerHTML = UI.ratingLabelHTML(mine.rating);
             document.getElementById("statElo").textContent = UI.ratingText(mine.rating);
             const ranked = Object.values(board33).filter(p => p.rank).length;
-            document.getElementById("statRank").textContent = mine.rank ? `#${mine.rank} / ${ranked}` : `– (잠정 ${mine.total}/${UI.S33_PROVISIONAL_BELOW})`;
+            document.getElementById("statRank").textContent = mine.rank ? `#${mine.rank} / ${ranked}` : `– (provisional ${mine.total}/${UI.S33_PROVISIONAL_BELOW})`;
 
             const byRound = new Map(trend33.filter(isMe).map(r => [r.Round, parseFloat(r.Rating)]));
             eloHistory = matches.map(m => byRound.get(m.Round) ?? null);
