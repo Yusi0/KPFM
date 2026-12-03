@@ -413,6 +413,8 @@
         }
 
         .round-winner {
+            min-width: 88px;
+            justify-content: flex-end;
             font-size: 13px;
             color: var(--text-2);
         }
@@ -1500,7 +1502,7 @@
                 if (!nickname) return;
 
                 if (!playerStats[nickname]) {
-                    playerStats[nickname] = { nickname, matches: 0, kills: 0, deaths: 0, wins: 0, losses: 0 };
+                    playerStats[nickname] = { nickname, matches: 0, kills: 0, deaths: 0, wins: 0, losses: 0, draws: 0 };
                 }
 
                 const p = playerStats[nickname];
@@ -1510,6 +1512,8 @@
 
                 if (parseInt(match['Winning Team']) === parseInt(match.Team)) {
                     p.wins++;
+                } else if (parseInt(match['Winning Team']) === 0) {
+                    p.draws++;
                 } else {
                     p.losses++;
                 }
@@ -1705,7 +1709,7 @@
                 const head33 = () => {
                     const record = placing(player)
                         ? `<span class="tier placement" title="${UI.S33_PROVISIONAL_BELOW}판부터 순위"><i class="dot"></i>Provisional ${player.matches}/${UI.S33_PROVISIONAL_BELOW}</span>`
-                        : `<span class="num muted">${player.wins}–${player.losses}</span>`;
+                        : `<span class="num muted">${player.wins}–${player.losses}${player.draws ? ` · ${player.draws}D` : ''}</span>`;
                     return `<span class="c-rank">${rankOf.get(player.nickname) ?? '–'}</span>${nameHTML}<span class="c-tier">${record}</span>`;
                 };
 
@@ -1941,6 +1945,7 @@
 
             pageItems.forEach(r => {
                 const team = r.winningTeam === 1 ? 1 : 2;
+                const winner = r.winningTeam === 0 ? 'Draw' : `<i class="team-mark team-${team}"></i>${team === 1 ? 'Phantom' : 'Ghost'} win`;
                 const row = document.createElement('div');
                 row.className = 'round-row' + (UI.isKPT(r.round) && UI.getSeason() === 'all' ? ' kpt' : '');
                 if (UI.isKPT(r.round) && UI.getSeason() === 'all') row.title = 'Season 1 · KPT scrim';
@@ -1949,7 +1954,7 @@
                     <span class="round-id">#${r.round}</span>
                     <span class="round-map">${UI.esc(mapDisplayName(r.map))}</span>
                     <span class="round-date" title="${dateOf(r.round) || ''}">${UI.dateShort(dateOf(r.round))}</span>
-                    <span class="round-winner team"><i class="team-mark team-${team}"></i>${team === 1 ? 'Phantom' : 'Ghost'} win</span>
+                    <span class="round-winner team">${winner}</span>
                 `;
                 container.appendChild(row);
             });

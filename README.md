@@ -106,7 +106,7 @@ python build.py --push
 
 VIP 서버 3v3 기록은 **본 기록과 섞지 않는 별도 데이터**입니다. 웹의 `3v3` 탭(랭킹, 선수 상세)에서만 보이고, ELO·티어·보정값·All 통산 기록에는 들어가지 않습니다.
 
-- 원본: `data/source/scrim3v3.csv` (한 줄 = 한 선수의 한 판). 열: `Game,Date,Session,Map,TargetScore,ServerPlayers,Nickname,Team,Kills,Deaths,PlayerScore,TeamScore,OppScore,Result` (`Team`은 `Phantoms`/`Ghosts`, `Result`는 `W`/`L`)
+- 원본: `data/source/scrim3v3.csv` (한 줄 = 한 선수의 한 판). 열: `Game,Date,Session,Map,TargetScore,ServerPlayers,Nickname,Team,Kills,Deaths,PlayerScore,TeamScore,OppScore,Result` (`Team`은 `Phantoms`/`Ghosts`, `Result`는 `W`/`L`/`D`). 무승부(`D`)는 양 팀 모두 `D`이며, 판 수·킬/데스·보정 실력에는 들어가고 승·패에는 세지 않습니다
 - 새 판은 맨 아래에 붙이고 `python build.py --check` → `python build.py --push` (본 기록과 같은 명령)
 - 생성물: `s33match.csv`, `s33board.csv`, `s33trend.csv`
 - `python s33.py`로 순위만 확인할 수 있습니다. 0킬 0데스 행은 계산과 화면에서 빠집니다.
@@ -176,7 +176,7 @@ python tests/test_build.py    # 파일이 잠겼을 때 안전하게 중단되�
 
 ## 알려진 한계
 
-- **무승부(`Winning Team = 0`)를 웹이 지원하지 않습니다.** 계산 쪽은 문제없이 건너뛰지만, `user.html`은 승패를 `Team == Winning Team`으로만 판단해 무승부를 패배로 보여 주고, 무승부 라운드에는 ELO 기록이 없어서 매치 기록과 ELO 추이의 짝이 어긋날 수 있습니다. 무승부를 실제로 입력하기 전에 웹을 고쳐야 합니다.
+- **본 기록의 무승부(`Winning Team = 0`)는 웹에서 충분히 확인하지 않았습니다.** 결과 표시(Draw)는 되지만 ELO 기록이 없는 라운드라서 매치 기록과 ELO 추이의 짝이 어긋날 수 있습니다. 본 기록에 무승부를 처음 넣을 때 화면을 확인하세요. (3v3의 `D`는 지원합니다)
 - **개인 점수, 팀 점수, 모드**는 모드마다 단위와 산식이 달라 아직 ELO에 반영하지 않습니다. 기록을 계속 쌓고 `analysis/score_signal.py`로 다시 확인합니다.
 - 팀 이름 표시(Phantom/Ghost)는 웹에 고정되어 있습니다.
 

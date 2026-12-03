@@ -360,6 +360,11 @@
             background: var(--neg);
         }
 
+        .result.draw .dot {
+            background: currentColor;
+            opacity: .4;
+        }
+
         .history .tbl td:first-child,
         .history .tbl th:first-child {
             padding-left: 16px;
@@ -752,7 +757,7 @@
             const provisional = mine.total < UI.S33_PROVISIONAL_BELOW;
             document.getElementById("statTier").innerHTML = provisional
                 ? `<span class="tier placement" title="${UI.S33_PROVISIONAL_BELOW}판부터 순위"><i class="dot"></i>Provisional ${mine.total}/${UI.S33_PROVISIONAL_BELOW}</span>`
-                : `<span class="tier">${mine.wins}W · ${mine.losses}L</span>`;
+                : `<span class="tier">${mine.wins}W · ${mine.losses}L${mine.total > mine.wins + mine.losses ? ` · ${mine.total - mine.wins - mine.losses}D` : ''}</span>`;
             document.getElementById("eloLabel").innerHTML = UI.ratingLabelHTML(mine.rating);
             document.getElementById("statElo").textContent = UI.ratingText(mine.rating);
             const ranked = Object.values(board33).filter(p => p.rank).length;
@@ -775,19 +780,20 @@
             document.getElementById('historyEloHead').textContent = scrim ? 'Score' : 'ELO';
             document.getElementById('kprLabel').textContent = scrim ? '점수/킬' : 'KPR';
 
-            let kills = 0, deaths = 0, wins = 0;
+            let kills = 0, deaths = 0, wins = 0, draws = 0;
             list.forEach(m => {
                 kills += parseInt(m.Kills || 0);
                 deaths += parseInt(m.Deaths || 0);
                 if (m.Team === m['Winning Team']) wins++;
+                else if (m['Winning Team'] === '0') draws++;
             });
             const games = list.length;
-            const losses = games - wins;
+            const losses = games - wins - draws;
             document.getElementById("statKD").textContent = `${kills} / ${deaths}`;
             document.getElementById("statKDR").textContent = (kills / Math.max(1, deaths)).toFixed(2);
             const spk = scrim ? (board33[me] || {}).spk : null;
             document.getElementById("statKPR").textContent = scrim ? (Number.isFinite(spk) ? spk : '–') : (kills / Math.max(1, games)).toFixed(1);
-            document.getElementById("statWL").textContent = `${wins} / ${losses}`;
+            document.getElementById("statWL").textContent = `${wins} / ${losses}${draws ? ` · ${draws}D` : ''}`;
             document.getElementById("statWR").textContent = ((wins / Math.max(1, games)) * 100).toFixed(1) + "%";
             document.getElementById("statMatches").textContent = games;
             document.getElementById("statWRBar").style.setProperty('--w', `${Math.round((wins / Math.max(1, games)) * 100)}%`);
@@ -930,6 +936,7 @@
                     diff: noElo ? null : currentELO - previousELO,
                     score: match['Player Score'],
                     won: match.Team === match['Winning Team'],
+                    draw: match['Winning Team'] === '0',
                     map: mapDisplayName((match.Map || 'Unknown').toLowerCase())
                 };
             });
@@ -959,7 +966,7 @@
                 if (date) row.title = `${date}${row.title ? ' · ' + row.title : ''}`;
                 row.innerHTML = `
                     <td class="num muted">#${item.playNumber}</td>
-                    <td><span class="result ${item.won ? 'win' : 'loss'}"><i class="dot"></i>${item.won ? 'Win' : 'Loss'}</span></td>
+                    <td><span class="result ${item.won ? 'win' : item.draw ? 'draw' : 'loss'}"><i class="dot"></i>${item.won ? 'Win' : item.draw ? 'Draw' : 'Loss'}</span></td>
                     <td class="map-name">${UI.esc(item.map)}</td>
                     <td class="r num">${item.kdr} <span class="muted kd-raw">(${item.kills}/${item.deaths})</span></td>
                     <td class="r num" data-season-only>${is33() ? UI.esc(item.score) : item.currentELO === null ? '' : `${item.currentELO} <span class="${item.diff >= 0 ? 'positive' : 'negative'}">${item.diff >= 0 ? '+' : ''}${item.diff}</span>`}</td>

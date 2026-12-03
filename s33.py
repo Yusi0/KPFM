@@ -44,6 +44,7 @@ class Row:
     team_score: int
     opp_score: int
     won: bool
+    draw: bool = False
 
 
 def load(path=DEFAULT_SOURCE):
@@ -61,13 +62,13 @@ def load(path=DEFAULT_SOURCE):
             if any("," in r[c] for c in ("Nickname", "Map")):
                 errors.append(f"{line}행: 닉네임이나 맵에 쉼표가 있습니다")
                 continue
-            if r["Team"] not in TEAMS or r["Result"] not in ("W", "L"):
-                errors.append(f"{line}행: Team은 Phantoms/Ghosts, Result는 W/L이어야 합니다")
+            if r["Team"] not in TEAMS or r["Result"] not in ("W", "L", "D"):
+                errors.append(f"{line}행: Team은 Phantoms/Ghosts, Result는 W/L/D여야 합니다")
                 continue
             try:
                 row = Row(int(r["Game"]), r["Date"], r["Map"].lower(), int(r["TargetScore"]), r["Nickname"],
                           TEAMS[r["Team"]], int(r["Kills"]), int(r["Deaths"]), int(r["PlayerScore"]),
-                          int(r["TeamScore"]), int(r["OppScore"]), r["Result"] == "W")
+                          int(r["TeamScore"]), int(r["OppScore"]), r["Result"] == "W", r["Result"] == "D")
             except ValueError:
                 errors.append(f"{line}행: 숫자가 아닌 값이 있습니다")
                 continue
@@ -83,7 +84,8 @@ def load(path=DEFAULT_SOURCE):
             errors.append(f"{game}판: 같은 닉네임이 두 번 있습니다")
         if {r.team for r in part} != {1, 2}:
             errors.append(f"{game}판: 양 팀 선수가 모두 있어야 합니다")
-        elif len({(r.team, r.won) for r in part}) != 2 or len({r.won for r in part}) != 2:
+        elif (len({(r.team, r.won, r.draw) for r in part}) != 2
+              or not (all(r.draw for r in part) or (not any(r.draw for r in part) and len({r.won for r in part}) == 2))):
             errors.append(f"{game}판: 팀별 Result가 서로 맞지 않습니다")
     return rows, errors
 
@@ -147,12 +149,13 @@ def ratings(rows):
 def board_rows(rows):
     """보정 실력 순. 잠정이 아닌 선수에게만 순위를 붙인다."""
     rating = ratings(rows)
-    stats = defaultdict(lambda: {"k": 0, "d": 0, "w": 0, "n": 0, "kn": 0.0, "s": 0})
+    stats = defaultdict(lambda: {"k": 0, "d": 0, "w": 0, "t": 0, "n": 0, "kn": 0.0, "s": 0})
     for r in rows:
         s = stats[r.nickname]
         s["k"] += r.kills
         s["d"] += r.deaths
         s["w"] += r.won
+        s["t"] += r.draw
         s["n"] += 1
         s["kn"] += r.kills * BASE_TARGET / r.target
         s["s"] += r.score
@@ -161,7 +164,7 @@ def board_rows(rows):
         s = stats[name]
         ranked = s["n"] >= PROVISIONAL_BELOW
         rank += ranked
-        out.append([rank if ranked else "", name, f"{rating[name]:.2f}", s["k"], s["d"], s["w"], s["n"] - s["w"], s["n"],
+        out.append([rank if ranked else "", name, f"{rating[name]:.2f}", s["k"], s["d"], s["w"], s["n"] - s["w"] - s["t"], s["n"],
                     f"{s['kn'] / s['n']:.1f}", round(s["s"] / s["k"]) if s["k"] else ""])
     return out
 
@@ -169,7 +172,7 @@ def board_rows(rows):
 def match_rows(rows):
     out = []
     for game, part in sorted(by_game(rows).items()):
-        winner = next(r.team for r in part if r.won)
+        winner = next((r.team for r in part if r.won), 0)  # 0 = 무승부
         scores = {r.team: r.team_score for r in part}
         for r in sorted(part, key=lambda r: (r.team, -r.score, r.nickname)):
             out.append([game, r.date, r.map, r.target, r.nickname, r.team, r.kills, r.deaths, r.score,

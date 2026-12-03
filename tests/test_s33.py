@@ -64,6 +64,14 @@ def test_bad_records_are_errors():
     assert _load([_line("a", "Phantoms", "W"), _line("b", "Red", "L")])[1]          # 없는 팀
 
 
+def test_draw_counts_as_game_but_not_win_or_loss():
+    rows, errors = _load([_line("a", "Phantoms", "D"), _line("b", "Ghosts", "D")])
+    assert not errors
+    assert all(line[5:8] == [0, 0, 1] for line in s33.board_rows(rows))      # 승, 패, 판
+    assert {line[9] for line in s33.match_rows(rows)} == {0}                 # Winning Team
+    assert _load([_line("a", "Phantoms", "D"), _line("b", "Ghosts", "L")])[1]
+
+
 def test_repository_source_is_valid():
     rows, errors = s33.load()
     assert rows and not errors
