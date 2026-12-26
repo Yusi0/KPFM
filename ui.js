@@ -180,6 +180,10 @@
         return { elo, diff: elo - (before ? parseInt(before.ELO || 1500) : 1500) };
     }
 
+    // 계산에서 뺀 기록 (excluded.csv). 3v3이 아닌 경기 상세 창에만 이름 옆 표시와 함께 보여 준다
+    let excluded = [];
+    function setExcluded(text) { excluded = text ? parseRows(text) : []; }
+
     // showElo가 false면(전체 보기) ELO 열과 MVP 표시를 감춘다. showScore면(3v3) 같은 칸에 개인 점수를 보여 준다
     function renderMatchDetails(round, allMatches, allAftercalc, tbody, showElo, showScore) {
         tbody.innerHTML = '';
@@ -190,13 +194,20 @@
         const sides = [1, 2].map(team => {
             const list = players.filter(p => p.Team === String(team)).map(p => ({ p, ...eloChange(allAftercalc, p.Nickname, round) }));
             const best = list.reduce((m, x) => (x.diff > (m ? m.diff : -Infinity) ? x : m), null);
-            return { list, mvp: best && showElo ? best.p.Nickname : '' };
+            const out = showScore ? [] : excluded.filter(p => String(p.Round) === String(round) && p.Team === String(team));
+            return { list: list.concat(out.map(p => ({ p, excluded: true }))), mvp: best && showElo ? best.p.Nickname : '' };
         });
         const rows = Math.max(sides[0].list.length, sides[1].list.length);
 
         const cells = (side, i) => {
             const x = side.list[i];
             if (!x) return '<td></td><td></td><td></td><td></td>';
+            if (x.excluded) {
+                return `<td class="name excluded" data-nickname="${esc(x.p.Nickname)}" title="스탯과 ELO 계산에서 제외">${esc(x.p.Nickname)}</td>
+                    <td class="num excluded">${esc(x.p.Kills)}</td>
+                    <td class="num excluded">${esc(x.p.Deaths)}</td>
+                    <td class="num excluded">제외</td>`;
+            }
             const sign = x.diff >= 0 ? '+' : '';
             return `<td class="name${x.p.Nickname === side.mvp ? ' mvp' : ''}" data-nickname="${esc(x.p.Nickname)}"${x.p.Nickname === side.mvp ? ' title="MVP: ELO gain"' : ''}>${esc(x.p.Nickname)}</td>
                     <td class="num">${esc(x.p.Kills || '0')}</td>
@@ -373,5 +384,5 @@
         return map;
     }
 
-    window.UI = { S33, S33_PROVISIONAL_BELOW, parse33Board, ratingText, ratingLabelHTML, SEASONS, inSeason, seasonLabel, getSeason, setSeason, mountSeasonTabs, seasonOf, LATEST_SEASON, parseRows, parseSeasonBoard, parseSeasonInsights, parseRoundDates, dateShort, adjHTML, adjIndex, closePopover, icon, tierInfo, tierShort, tierHTML, rulerHTML, esc, cssVar, goToPlayer, renderMatchDetails, TIERS, PLACEMENT_GAMES, KPT_LAST_ROUND, isKPT };
+    window.UI = { setExcluded, S33, S33_PROVISIONAL_BELOW, parse33Board, ratingText, ratingLabelHTML, SEASONS, inSeason, seasonLabel, getSeason, setSeason, mountSeasonTabs, seasonOf, LATEST_SEASON, parseRows, parseSeasonBoard, parseSeasonInsights, parseRoundDates, dateShort, adjHTML, adjIndex, closePopover, icon, tierInfo, tierShort, tierHTML, rulerHTML, esc, cssVar, goToPlayer, renderMatchDetails, TIERS, PLACEMENT_GAMES, KPT_LAST_ROUND, isKPT };
 })();

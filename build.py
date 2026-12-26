@@ -21,10 +21,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_SOURCE = os.path.join(HERE, "data", "source", "matches.csv")
 DEFAULT_OUT = os.path.join(HERE, "out")
 DATES_SOURCE = os.path.join(HERE, "data", "source", "rounds.csv")
+# 경기 상세 창에만 보여 주고 스탯·ELO 계산에서는 뺀 기록 (버그 등). matches.csv와 같은 형식이며 같은 행을 두 파일에 넣지 않는다
+EXCLUDED_SOURCE = os.path.join(HERE, "data", "source", "excluded.csv")
 # season*.csv는 웹이 읽는 시즌별 값 (시즌마다 1500에서 새로 계산). lboard/aftercalc/insight.csv는 전 라운드 합산 값으로 디스코드 봇 호환용
 WEB_FILES = ("lboard.csv", "match.csv", "aftercalc.csv", "insight.csv",
              "seasonboard.csv", "seasoncalc.csv", "seasoninsight.csv", "seasontrend.csv", "rounds.csv",
-             "s33match.csv", "s33board.csv", "s33trend.csv")
+             "s33match.csv", "s33board.csv", "s33trend.csv", "excluded.csv")
 
 
 def _cell(v):
@@ -126,17 +128,27 @@ def date_rows(rows, dates):
     return [(rnd, d) for rnd, d in dates if rnd in have]
 
 
+def read_excluded(path=EXCLUDED_SOURCE):
+    """제외 기록을 (rows, issues)로 읽는다. 파일이 없으면 빈 목록."""
+    return engine.load_matches(path) if os.path.exists(path) else ([], [])
+
+
 def s33_files(directory, scrim_rows):
     """3v3 스크림(33)의 웹용 CSV. 본 기록과 섞이지 않는 별도 파일이다."""
     return {os.path.join(directory, name): _csv_text(header, table)
             for name, (header, table) in s33.web_tables(scrim_rows).items()}
 
 
-def write_web_csvs(directory, rows, result, dates=None, scrim_rows=None):
+def write_web_csvs(directory, rows, result, dates=None, scrim_rows=None, excluded=None):
     os.makedirs(directory, exist_ok=True)
     if scrim_rows is None:
         scrim_rows = s33.load()[0] if os.path.exists(s33.DEFAULT_SOURCE) else []
+    if excluded is None:
+        excluded = read_excluded()[0]
     write_all_or_nothing({
+        os.path.join(directory, "excluded.csv"): _csv_text(
+            ["Round", "Nickname", "Team", "Kills", "Deaths", "Player Score"],
+            [(r.round, r.nickname, r.team, r.kills, r.deaths, _cell(r.player_score)) for r in excluded]),
         **s33_files(directory, scrim_rows),
         os.path.join(directory, "lboard.csv"): _csv_text(
             ["Rank", "Nickname", "Kills", "Deaths", "Wins", "Losses", "Total", "ELO", "Tier"], leaderboard_rows(result)),
@@ -185,7 +197,7 @@ def print_diff(previous, result, label):
     if removed: print("  사라진 선수:", ", ".join(removed[:20]))
 
 
-GIT_PATHS = ["data/source/matches.csv", "data/source/rounds.csv", "data/source/scrim3v3.csv", *WEB_FILES]
+GIT_PATHS = ["data/source/matches.csv", "data/source/rounds.csv", "data/source/scrim3v3.csv", "data/source/excluded.csv", *WEB_FILES]
 
 
 def _git(*args):
@@ -248,6 +260,12 @@ def main(argv=None):
 
     scrim_rows, scrim_errors = s33.load() if os.path.exists(s33.DEFAULT_SOURCE) else ([], [])
     issues += [engine.Issue("error", f"3v3 {message}") for message in scrim_errors]
+
+    excluded_rows, excluded_issues = read_excluded()
+    issues += [engine.Issue("error", f"excluded.csv {i.message}") for i in excluded_issues]
+    counted = {(r.round, r.nickname.lower()) for r in rows}
+    issues += [engine.Issue("error", f"{r.nickname}: matches.csv와 excluded.csv에 모두 있습니다", r.round)
+               for r in excluded_rows if (r.round, r.nickname.lower()) in counted]
 
     errors = [i for i in issues if i.level == "error"]
     warnings = [i for i in issues if i.level == "warning"]

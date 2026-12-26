@@ -618,6 +618,10 @@ a {
     text-decoration: underline;
 }
 
+#matchDetails .excluded {
+    color: var(--text-3);
+}
+
 #matchDetails .mvp {
     color: var(--accent-ink);
     font-weight: 500;

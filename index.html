@@ -9,8 +9,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="ui.css?v=20261201">
-    <script src="ui.js?v=20261201b"></script>
+    <link rel="stylesheet" href="ui.css?v=20261227b">
+    <script src="ui.js?v=20261227b"></script>
 
     <style>
         /* 앱 셸: 화면을 꽉 채우고 목록만 안에서 스크롤 */
@@ -1451,6 +1451,7 @@
                 // 3v3 파일이 없어도 본 순위표는 동작한다 (탭만 꺼진다)
                 const optional = (name) => fetch(`${name}${timestamp}`).then(r => (r.ok ? r.text() : '')).catch(() => '');
                 const s33Promise = Promise.all([optional('s33match.csv'), optional('s33board.csv')]);
+                const excludedPromise = optional('excluded.csv');
                 const load = async (name) => {
                     const r = await fetch(`${name}${timestamp}`);
                     if (!r.ok) throw new Error(`${name} ${r.status}`);
@@ -1466,6 +1467,7 @@
                 seasonCalc = UI.parseRows(calcText);
                 seasonStats = UI.parseSeasonInsights(await insightPromise);
                 roundDates = UI.parseRoundDates(await datesPromise);
+                UI.setExcluded(await excludedPromise);
                 const [match33Text, board33Text] = await s33Promise;
                 if (match33Text && board33Text) {
                     matches33 = UI.parseRows(match33Text).reverse();
