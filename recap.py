@@ -1,7 +1,7 @@
 """시즌 결산(recap.json)을 만든다. 리캡 페이지(recap.html)와 디스코드 봇이 같은 파일을 읽는다.
 
 build.py가 호출한다. 시즌 2 경기만 쓰며, 계산에서 뺀 기록(excluded.csv)은 들어오지 않는다.
-players의 키는 소문자 닉네임이다.
+players의 키는 소문자 닉네임이다. 3v3(33) 기록은 본 기록과 더하지 않고 s33 아래에 따로 둔다.
 """
 import itertools
 import os
@@ -10,6 +10,7 @@ from collections import Counter, defaultdict
 
 import engine
 import insight
+import s33
 
 SEASON = 2
 RANKED_MIN = 6          # 배치(5판 이하)를 벗어난 선수만 순위를 매긴다
@@ -42,7 +43,53 @@ def _result(row):
     return "w" if row.team == row.winning_team else "l"
 
 
-def build(rows, dates=(), season=SEASON):
+def scrim_summary(rows):
+    """3v3 요약. 순위(보정 실력)는 s33의 기준대로 잠정이 아닌 선수에게만 있다. 기록이 없으면 None."""
+    if not rows:
+        return None
+    games = s33.by_game(rows)
+    board = s33.board_rows(rows)
+    ranked = [b for b in board if b[0] != ""]
+    mates = defaultdict(lambda: defaultdict(Counter))
+    for part in games.values():
+        for a, b in itertools.permutations(part, 2):
+            if a.team == b.team:
+                mates[a.nickname][b.nickname].update(["g", "w" if a.won else "l"])
+    names = map_names()
+
+    def game(r):
+        return {"nickname": r.nickname, "date": r.date, "map": names.get(r.map, r.map), "kills": r.kills, "deaths": r.deaths}
+
+    def top(pool):
+        return game(max(pool, key=lambda r: (r.kills, -r.deaths, -r.game)))
+
+    def best_game(nick):
+        return top([r for r in rows if r.nickname == nick])
+
+    players = {}
+    for rank, nick, rating, kills, deaths, wins, losses, total, *_rest in board:
+        mate = None
+        if mates[nick]:
+            other, c = min(mates[nick].items(), key=lambda kv: (-kv[1]["g"], -kv[1]["w"], kv[0].lower()))
+            mate = {"nickname": other, "games": c["g"], "wins": c["w"]}
+        players[nick.lower()] = {
+            "nickname": nick, "games": total, "wins": wins, "losses": losses, "draws": total - wins - losses,
+            "kills": kills, "deaths": deaths, "kdr": _ratio(kills, deaths), "winrate": _pct(wins, total),
+            "rating": float(rating), "rank": rank or None, "mate": mate, "kpg": round(kills / total, 1),
+            "bestGame": best_game(nick),
+        }
+    most = sorted(players.values(), key=lambda p: (-p["games"], p["nickname"].lower()))
+    return {
+        "totals": {"games": len(games), "players": len(players), "kills": sum(r.kills for r in rows)},
+        "most": [{"nickname": p["nickname"], "value": p["games"]} for p in most[:5]],
+        "best": [{"nickname": b[1], "value": float(b[2])} for b in ranked[:5]],
+        "mostKills": top(rows),
+        "dates": {"from": min(r.date for r in rows), "to": max(r.date for r in rows)},
+        "players": players,
+    }
+
+
+def build(rows, dates=(), season=SEASON, scrim=()):
     """dates는 [(라운드, YYYY-MM-DD)]. 그 시즌 기록이 없으면 None."""
     part = dict(insight.season_parts(rows)).get(season)
     if not part:
@@ -153,4 +200,6 @@ def build(rows, dates=(), season=SEASON):
         "records": records,
         "leaders": leaders,
         "players": players,
+        # 시즌 첫 경기 날짜 이후의 3v3만 센다
+        "s33": scrim_summary([r for r in scrim if not have_dates or r.date >= have_dates[0]]),
     }

@@ -19,6 +19,9 @@
         a.home:hover { color: var(--text); }
 
         .stage { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px; }
+        .modes { display: flex; gap: 4px; }
+        .modes[hidden] { display: none; }
+        .modes .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-ink); }
         .progress { display: flex; gap: 4px; width: min(440px, 100%); }
         .progress i { flex: 1; height: 3px; border-radius: 2px; background: var(--hairline-strong); }
         .progress i.on { background: var(--accent); }
@@ -112,6 +115,10 @@
     </header>
 
     <main class="stage">
+        <div class="modes" id="modes">
+            <button type="button" class="btn" data-mode="kpfm">KPFM</button>
+            <button type="button" class="btn" data-mode="33">3v3</button>
+        </div>
         <div class="progress" id="progress" aria-hidden="true"></div>
         <div class="deck" id="deck" aria-live="polite"></div>
         <datalist id="names"></datalist>
@@ -137,7 +144,7 @@
         const row = (label, value, note) => `<li><span>${label}</span><span>${value}${note ? `<small>${note}</small>` : ''}</span></li>`;
         const when = (g) => [`${g.round}라운드`, short(g.date), esc(g.map || '')].filter(Boolean).join(' · ');
         const big = (value, label, extra) => `<div><span class="big">${value}</span><span class="label">${label}</span>${extra || ''}</div>`;
-        let data = null, me = null, cards = [], at = 0;
+        let data = null, mode = 'kpfm', nick = '', cards = [], at = 0;
 
         // 판마다 KDR 막대. 점선이 1.0
         function chart(series) {
@@ -150,6 +157,42 @@
             }).join('');
             const y = 100 - 1 / top * 100;
             return `<svg class="chart" role="img" aria-label="판별 KDR">${bars}<line x1="0" x2="100%" y1="${y}%" y2="${y}%" stroke="var(--hairline-strong)" stroke-dasharray="4 4"/></svg>`;
+        }
+
+        const signed = (v) => `${v > 0 ? '+' : ''}${v.toFixed(2)}`;
+        const cover = (title, period) => `<h3>${title}</h3><span class="label">${period}</span>
+            <input class="pick" id="pick" list="names" placeholder="닉네임 (안 넣어도 됩니다)" aria-label="닉네임" autocomplete="off" value="${esc(nick)}">`;
+        const board = (title, list, format, note) => `<h2>${title}</h2><ul class="rows">${list
+            .map(x => `<li><span>${who(x.nickname)}</span><span>${format(x.value)}</span></li>`).join('')}</ul>${note ? `<p class="caption">${note}</p>` : ''}`;
+        const intro = (p, label) => `<h2>여기부터는</h2><h3>${esc(p.nickname)}</h3><span class="label">${label}</span>`;
+        const actions = (link) => `<div class="actions">${link}<button type="button" class="btn" data-restart>처음부터</button></div>`;
+
+        // 3v3(33)은 본 기록과 더하지 않고 카드 묶음을 따로 둔다
+        function scrimSeason() {
+            const s = data.s33;
+            const g = s.mostKills;
+            return [
+                cover('KPFM 3v3<br>시즌 2 결산', `${short(s.dates.from)} – ${short(s.dates.to)}`),
+                `<h2>이번 시즌</h2><div class="stack">${big(s.totals.games, '판')}${big(s.totals.kills.toLocaleString('ko-KR'), '킬')}${big(s.totals.players, '명이 참가')}</div>`,
+                `<h2>한 판 최다 킬</h2>${big(g.kills, `킬 · ${g.deaths}데스`)}<span class="label">${who(g.nickname)} · ${short(g.date)} · ${esc(g.map)}</span>`,
+                board('많이 뛴 사람', s.most, v => `${v}판`),
+                board('보정 실력', s.best, signed, '5판 이상 기준, 0이 평균'),
+            ];
+        }
+
+        function scrimPlayer(p) {
+            const rank = p.rank && p.rank <= 5 ? `<span class="rank">${p.rank}위</span>` : '';
+            const g = p.bestGame;
+            return [
+                intro(p, '의 3v3'),
+                `<h2>뛴 판</h2><div class="stack">${big(p.games, `${p.wins}승 ${p.losses}패${p.draws ? ` ${p.draws}무` : ''}`)}${big(`${Math.round(p.winrate)}%`, '승률')}</div>`,
+                `<h2>킬과 데스</h2><div class="stack">${big(p.kdr.toFixed(2), `KDR · ${p.kills}킬 ${p.deaths}데스`)}${big(p.kpg, '판당 킬')}</div>`,
+                `<h2>가장 많이 잡은 판</h2>${big(g.kills, `킬 · ${g.deaths}데스`)}<span class="label">${short(g.date)} · ${esc(g.map)}</span>`,
+                p.mate ? `<h2>자주 만난 사람</h2><ul class="rows">${row('가장 많이 같은 팀', who(p.mate.nickname), `${p.mate.games}판 ${p.mate.wins}승`)}</ul>` : '',
+                `<h2>정리</h2><h3>${esc(p.nickname)}</h3><div class="pair" style="margin-top:32px">
+                    ${big(p.games, '판')}${big(p.kdr.toFixed(2), 'KDR')}${big(`${Math.round(p.winrate)}%`, '승률')}${big(signed(p.rating), '보정 실력', rank)}</div>
+                 ${actions('')}`,
+            ];
         }
 
         function seasonCards() {
@@ -168,19 +211,16 @@
                 r.topPair ? row('가장 자주 같은 팀', r.topPair.nicknames.map(who).join(' · '), `${r.topPair.games}판 ${r.topPair.wins}승`) : '',
                 r.bestPair ? row('승률 최고 조합', r.bestPair.nicknames.map(who).join(' · '), `${r.bestPair.games}판 ${r.bestPair.wins}승`) : '',
             ].join('');
-            const board = (title, key, format, note) => `<h2>${title}</h2><ul class="rows">${data.leaders[key]
-                .map(x => `<li><span>${who(x.nickname)}</span><span>${format(x.value)}</span></li>`).join('')}</ul>${note ? `<p class="caption">${note}</p>` : ''}`;
             const basis = `6판 이상 뛴 ${t.ranked}명 기준`;
             return [
-                `<h3>KPFM<br>시즌 2 결산</h3><span class="label">${period}</span>
-                 <input class="pick" id="pick" list="names" placeholder="닉네임 (안 넣어도 됩니다)" aria-label="닉네임" autocomplete="off" value="${me ? esc(me.nickname) : ''}">`,
+                cover('KPFM<br>시즌 2 결산', period),
                 `<h2>이번 시즌</h2><div class="stack">${big(t.rounds, '라운드')}${big(t.kills.toLocaleString('ko-KR'), '킬')}${big(t.players, '명이 참가')}</div>`,
                 `<h2>많이 한 맵</h2>${data.maps.map((m, i) => `<div class="bar${i ? '' : ' first'}"><span>${esc(m.map)}</span><i style="width:${m.rounds / max * 100}%"></i><span>${m.rounds}</span></div>`).join('')}`,
                 `<h2>시즌 기록</h2><ul class="rows">${records}</ul>`,
                 pairs ? `<h2>조합</h2><ul class="rows">${pairs}</ul>` : '',
-                board('KDR', 'kdr', v => v.toFixed(2), basis),
-                board('승률', 'winrate', v => `${v.toFixed(1)}%`, basis),
-                board('많이 참여한 사람', 'games', v => `${v}판`),
+                board('KDR', data.leaders.kdr, v => v.toFixed(2), basis),
+                board('승률', data.leaders.winrate, v => `${v.toFixed(1)}%`, basis),
+                board('많이 참여한 사람', data.leaders.games, v => `${v}판`),
             ].filter(Boolean);
         }
 
@@ -192,7 +232,7 @@
                 p.rival ? row('가장 많이 상대한 사람', who(p.rival.nickname), `상대로 ${p.rival.games}판 ${p.rival.wins}승`) : '',
             ].join('');
             return [
-                `<h2>여기부터는</h2><h3>${esc(p.nickname)}</h3><span class="label">의 시즌 2</span>`,
+                intro(p, '의 시즌 2'),
                 `<h2>뛴 판</h2><div class="stack">${big(p.games, `${p.wins}승 ${p.losses}패${p.draws ? ` ${p.draws}무` : ''}`, rank('games'))}${big(`${Math.round(p.winrate)}%`, '승률', rank('winrate'))}</div>`,
                 `<h2>킬과 데스</h2><div class="stack">${big(p.kdr.toFixed(2), `KDR · ${p.kills}킬 ${p.deaths}데스`, rank('kdr'))}${big(p.kpg, '판당 킬', rank('kpg'))}</div>`,
                 `<h2>가장 많이 잡은 판</h2>${big(p.bestGame.kills, `킬 · ${p.bestGame.deaths}데스`)}<span class="label">${when(p.bestGame)}</span>`,
@@ -203,15 +243,49 @@
                     ${big(p.games, '판', rank('games'))}${big(p.kdr.toFixed(2), 'KDR', rank('kdr'))}
                     ${big(`${Math.round(p.winrate)}%`, '승률', rank('winrate'))}${big(UI.adjIndex(p.adj), '보정값', rank('adj'))}</div>
                  <p class="caption">보정값은 100이 평균${p.ranked ? '' : ' · 6판 미만이라 순위 없음'}</p>
-                 <div class="actions"><a class="btn" href="user.html?nickname=${encodeURIComponent(p.nickname)}">전체 기록 보기</a><button type="button" class="btn" data-restart>처음부터</button></div>`,
-            ].filter(Boolean).map((html, i) => ({ html, back: backdrop(p.nickname, i === 0) }));
+                 ${actions(`<a class="btn" href="user.html?nickname=${encodeURIComponent(p.nickname)}">전체 기록 보기</a>`)}`,
+            ];
         }
 
-        // 표지 → 시즌 전체 → (닉네임을 골랐으면) 개인 카드
+        // 모드(KPFM / 3v3)마다 표지 → 시즌 전체 → (닉네임을 골랐으면) 개인 카드
+        const pool = (m) => (m === '33' ? data.s33.players : data.players);
+        const record = (name, m = mode) => pool(m)[String(name).trim().toLowerCase()] || null;
+        const seasonList = () => (mode === '33' ? scrimSeason() : seasonCards());
+
         function rebuild() {
-            const season = seasonCards().map((html, i) => ({ html, back: art(i, i === 0) }));
-            const own = me ? playerCards(me).map((c, i) => ({ html: c.html, back: art(i, false) + c.back })) : [];
+            const p = record(nick);
+            const season = seasonList().map((html, i) => ({ html, back: art(i, i === 0) }));
+            const own = p ? (mode === '33' ? scrimPlayer(p) : playerCards(p)).filter(Boolean)
+                .map((html, i) => ({ html, back: art(i, false) + backdrop(p.nickname, i === 0) })) : [];
             cards = season.concat(own);
+        }
+
+        function remember() {
+            const q = new URLSearchParams();
+            if (mode === '33') q.set('mode', '33');
+            if (nick) q.set('player', nick);
+            history.replaceState(null, '', q.size ? `?${q}` : location.pathname);
+        }
+
+        function fillNames() {
+            $('names').innerHTML = Object.values(pool(mode)).map(p => `<option value="${esc(p.nickname)}">`).join('');
+            $('modes').querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+        }
+
+        function setMode(to) {
+            if (to === mode) return;
+            mode = to;
+            fillNames();
+            rebuild();
+            remember();
+            show(0, 'back');
+        }
+
+        function status() {
+            $('progress').innerHTML = cards.map((_c, i) => `<i class="${i <= at ? 'on' : ''}"></i>`).join('');
+            $('count').textContent = `${at + 1} / ${cards.length}`;
+            $('prev').disabled = at === 0;
+            $('next').disabled = at === cards.length - 1;
         }
 
         function show(index, direction) {
@@ -231,29 +305,26 @@
                 setTimeout(() => el.remove(), 260);
             });
             deck.classList.toggle('last', at === cards.length - 1);
-            $('progress').innerHTML = cards.map((_c, i) => `<i class="${i <= at ? 'on' : ''}"></i>`).join('');
-            $('count').textContent = `${at + 1} / ${cards.length}`;
-            $('prev').disabled = at === 0;
-            $('next').disabled = at === cards.length - 1;
+            status();
         }
 
         const next = () => { if (at < cards.length - 1) show(at + 1, 'next'); };
         const prev = () => { if (at > 0) show(at - 1, 'back'); };
 
         function choose(name) {
-            const p = data.players[String(name).trim().toLowerCase()] || null;
-            if (p === me) return false;
-            me = p;
+            const p = record(name);
+            const found = p ? p.nickname : '';
+            if (found === nick) return;
+            nick = found;
             rebuild();
-            history.replaceState(null, '', p ? `?player=${encodeURIComponent(p.nickname)}` : location.pathname);
-            $('progress').innerHTML = cards.map((_c, i) => `<i class="${i <= at ? 'on' : ''}"></i>`).join('');
-            $('count').textContent = `${at + 1} / ${cards.length}`;
-            return true;
+            remember();
+            status();
         }
 
         function wire() {
             const deck = $('deck');
             $('next').addEventListener('click', next);
+            $('modes').addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode); });
             $('prev').addEventListener('click', prev);
             document.addEventListener('keydown', (e) => {
                 if (e.target.id === 'pick') { if (e.key === 'Enter') next(); return; }
@@ -291,7 +362,7 @@
                 const person = e.target.closest('[data-player]');
                 if (person) {
                     choose(person.dataset.player);
-                    show(seasonCards().length, 'next');
+                    show(seasonList().length, 'next');
                     return;
                 }
                 if (e.target.closest('[data-restart]')) { show(0, 'back'); return; }
@@ -312,9 +383,16 @@
                 return;
             }
             avatars = await fetch(`avatars.json?timestamp=${Date.now()}`).then(res => (res.ok ? res.json() : {})).catch(() => ({}));
-            $('names').innerHTML = Object.values(data.players).map(p => `<option value="${esc(p.nickname)}">`).join('');
-            const asked = new URLSearchParams(location.search).get('player');
-            me = asked ? data.players[asked.trim().toLowerCase()] || null : null;
+            const params = new URLSearchParams(location.search);
+            const asked = (params.get('player') || '').trim();
+            $('modes').hidden = !data.s33;
+            if (data.s33) {
+                // 3v3만 뛴 사람의 링크는 3v3 묶음으로 연다
+                if (params.get('mode') === '33' || (asked && !record(asked, 'kpfm') && record(asked, '33'))) mode = '33';
+            }
+            const p = asked ? record(asked) : null;
+            nick = p ? p.nickname : '';
+            fillNames();
             rebuild();
             wire();
             show(0);

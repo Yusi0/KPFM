@@ -9,6 +9,7 @@ sys.path.insert(0, ROOT)
 
 import engine  # noqa: E402
 import recap  # noqa: E402
+import s33  # noqa: E402
 
 
 def _rows(rnd, winner=1):
@@ -24,6 +25,18 @@ def test_only_season_2():
     assert (a["games"], a["wins"], a["losses"], a["kdr"], a["winStreak"]) == (2, 1, 1, 3.0, 1)
     assert a["mate"] == {"nickname": "b", "games": 2, "wins": 1}
     assert a["maps"][0]["map"] == "Metro"
+
+
+def test_scrim_kept_apart():
+    scrim = [s33.Row(game, date, "desert1", 30, nick, team, kills, 10, 100, 30, 20, team == 1)
+             for game, date in ((1, "2026-09-01"), (2, "2026-11-15"))
+             for nick, team, kills in (("a", 1, 30), ("x", 2, 5))]
+    out = recap.build(_rows(93), [(93, "2026-10-05")], scrim=scrim)
+    assert out["s33"]["totals"] == {"games": 1, "players": 2, "kills": 35}
+    a = out["s33"]["players"]["a"]
+    assert (a["games"], a["wins"], a["kdr"], a["rank"]) == (1, 1, 3.0, None)
+    assert a["bestGame"]["kills"] == 30 and out["s33"]["mostKills"]["nickname"] == "a"
+    assert out["players"]["a"]["kills"] == 30 and "x" not in out["players"]
 
 
 def test_no_season_2_rows():

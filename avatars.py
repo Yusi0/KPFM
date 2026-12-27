@@ -25,7 +25,9 @@ def _fetch(url, body=None):
 
 def main(refresh):
     with open(os.path.join(HERE, "recap.json"), encoding="utf-8") as f:
-        names = [p["nickname"] for p in json.load(f)["players"].values()]
+        data = json.load(f)
+    both = {**(data.get("s33") or {}).get("players", {}), **data["players"]}
+    names = [p["nickname"] for p in both.values()]
     found = json.loads(_fetch("https://users.roblox.com/v1/usernames/users",
                               {"usernames": names, "excludeBannedUsers": False}))["data"]
     ids = {d["requestedUsername"].lower(): int(d["id"]) for d in found}

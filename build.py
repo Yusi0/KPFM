@@ -151,7 +151,7 @@ def write_web_csvs(directory, rows, result, dates=None, scrim_rows=None, exclude
         excluded = read_excluded()[0]
     round_dates = read_round_dates() if dates is None else dates
     write_all_or_nothing({
-        os.path.join(directory, "recap.json"): json.dumps(recap.build(rows, round_dates), ensure_ascii=False,
+        os.path.join(directory, "recap.json"): json.dumps(recap.build(rows, round_dates, scrim=scrim_rows), ensure_ascii=False,
                                                           separators=(",", ":")),
         os.path.join(directory, "excluded.csv"): _csv_text(
             ["Round", "Nickname", "Team", "Kills", "Deaths", "Player Score"],
