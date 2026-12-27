@@ -8,6 +8,7 @@
 import argparse
 import csv
 import io
+import json
 import os
 import subprocess
 import sys
@@ -15,6 +16,7 @@ import time
 
 import engine
 import insight
+import recap
 import s33
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -26,7 +28,8 @@ EXCLUDED_SOURCE = os.path.join(HERE, "data", "source", "excluded.csv")
 # season*.csv는 웹이 읽는 시즌별 값 (시즌마다 1500에서 새로 계산). lboard/aftercalc/insight.csv는 전 라운드 합산 값으로 디스코드 봇 호환용
 WEB_FILES = ("lboard.csv", "match.csv", "aftercalc.csv", "insight.csv",
              "seasonboard.csv", "seasoncalc.csv", "seasoninsight.csv", "seasontrend.csv", "rounds.csv",
-             "s33match.csv", "s33board.csv", "s33trend.csv", "excluded.csv")
+             "s33match.csv", "s33board.csv", "s33trend.csv", "excluded.csv",
+             "recap.json")
 
 
 def _cell(v):
@@ -55,7 +58,8 @@ def _is_writable(path):
 
 
 def _write_text(path, text):
-    with open(path, "w", newline="", encoding="utf-8-sig") as f:
+    # CSV는 엑셀용 BOM을 붙이고, JSON은 붙이지 않는다 (JSON.parse가 BOM에서 실패한다)
+    with open(path, "w", newline="", encoding="utf-8" if path.endswith(".json") else "utf-8-sig") as f:
         f.write(text)
 
 
@@ -145,7 +149,10 @@ def write_web_csvs(directory, rows, result, dates=None, scrim_rows=None, exclude
         scrim_rows = s33.load()[0] if os.path.exists(s33.DEFAULT_SOURCE) else []
     if excluded is None:
         excluded = read_excluded()[0]
+    round_dates = read_round_dates() if dates is None else dates
     write_all_or_nothing({
+        os.path.join(directory, "recap.json"): json.dumps(recap.build(rows, round_dates), ensure_ascii=False,
+                                                          separators=(",", ":")),
         os.path.join(directory, "excluded.csv"): _csv_text(
             ["Round", "Nickname", "Team", "Kills", "Deaths", "Player Score"],
             [(r.round, r.nickname, r.team, r.kills, r.deaths, _cell(r.player_score)) for r in excluded]),
@@ -167,7 +174,7 @@ def write_web_csvs(directory, rows, result, dates=None, scrim_rows=None, exclude
         os.path.join(directory, "seasontrend.csv"): _csv_text(
             ["Season", "Nickname", "Round", "Adj"], insight.season_trend_rows(rows)),
         os.path.join(directory, "rounds.csv"): _csv_text(
-            ["Round", "Date"], date_rows(rows, read_round_dates() if dates is None else dates)),
+            ["Round", "Date"], date_rows(rows, round_dates)),
     })
 
 

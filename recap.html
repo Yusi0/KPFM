@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>시즌 2 결산 - KPFM</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500&family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="ui.css?v=20261227d">
+    <script src="ui.js?v=20261227b"></script>
+
+    <style>
+        html, body { height: 100%; }
+        body { display: flex; flex-direction: column; overflow: hidden; }
+        a.home { color: var(--text-2); font-size: 13px; text-decoration: none; }
+        a.home:hover { color: var(--text); }
+
+        .stage { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px; }
+        .progress { display: flex; gap: 4px; width: min(440px, 100%); }
+        .progress i { flex: 1; height: 3px; border-radius: 2px; background: var(--hairline-strong); }
+        .progress i.on { background: var(--accent); }
+
+        /* 뒤에 겹친 가장자리 두 장이 남은 카드를 보여 준다 */
+        .deck { position: relative; flex: 1; min-height: 0; width: min(440px, 100%); max-height: 680px; margin-bottom: 16px; }
+        .deck::before, .deck::after { content: ''; position: absolute; inset: 0; border-radius: 16px;
+            border: 1px solid var(--hairline-strong); background: var(--surface); transform-origin: bottom; }
+        .deck::before { transform: translateY(8px) scale(0.96); opacity: 0.7; }
+        .deck::after { transform: translateY(16px) scale(0.92); opacity: 0.4; }
+        .deck.last::before, .deck.last::after { display: none; }
+
+        .card { position: absolute; inset: 0; z-index: 1; box-sizing: border-box; display: flex; flex-direction: column;
+            padding: 32px 24px; border-radius: 16px; border: 1px solid var(--hairline-strong); background: var(--surface);
+            overflow: hidden auto; touch-action: pan-y; cursor: pointer; }
+        .card > .body { position: relative; margin: auto 0; }
+        /* 게임 그림 배경: 흐린 그림이 카드를 채우고, 표지의 선명한 그림은 아래에서 위로 사라진다. 위쪽에 있는 게임 로고도 여기서 가려진다 */
+        .card { color: var(--text); --text-3: var(--text-2); }
+        .art { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+        .art i { position: absolute; background: var(--art) center bottom / cover no-repeat; }
+        .art .soft { inset: -32px; filter: blur(8px) brightness(0.8); background-size: auto 135%; }
+        .art .sharp { left: 0; right: 0; bottom: 0; height: 64%; background-size: auto 100%;
+            -webkit-mask-image: linear-gradient(transparent 18%, #000 62%); mask-image: linear-gradient(transparent 18%, #000 62%); }
+        .art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(rgba(12, 12, 14, 0.5), rgba(12, 12, 14, 0.62)); }
+        .card.cover .art::after { background: linear-gradient(rgba(12, 12, 14, 0.45), rgba(12, 12, 14, 0.2) 60%, rgba(12, 12, 14, 0)); }
+        /* 아바타 배경: 글자 뒤에서는 흐리게, 소개 카드에서만 또렷하게 */
+        .avatar-bg { position: absolute; right: -15%; bottom: 0; height: 72%; aspect-ratio: 1; object-fit: contain;
+            opacity: 0.2; pointer-events: none; user-select: none; }
+        .avatar-bg.strong { right: 0; left: 0; margin: 0 auto; height: 60%; max-width: 100%; opacity: 1; }
+        .avatar-bg.strong + .body { margin: 0 0 auto; }
+        .face { width: 24px; height: 24px; margin-right: 8px; border-radius: 50%; background: var(--raised); vertical-align: middle; }
+        .card h2 { margin: 0 0 24px; font-size: 16px; font-weight: 500; color: var(--text-2); }
+        .card h3 { margin: 0; font-size: 40px; font-weight: 500; line-height: 1.2; overflow-wrap: anywhere; }
+        .card.in-next { animation: in-next 260ms var(--ease); }
+        .card.in-back { animation: in-back 260ms var(--ease); }
+        .card.out-next, .card.out-back { z-index: 2; pointer-events: none; transition: transform 260ms var(--ease), opacity 260ms var(--ease); }
+        .card.out-next { transform: translateX(-112%) rotate(-6deg) !important; opacity: 0; }
+        .card.out-back { transform: translateX(112%) rotate(6deg) !important; opacity: 0; }
+        .card { transform-origin: bottom; }
+        @keyframes in-next { from { transform: translateY(8px) scale(0.96); } }
+        @keyframes in-back { from { transform: translateX(-32px); opacity: 0; } }
+        @media (prefers-reduced-motion: reduce) {
+            .card { animation: none !important; transition: none !important; }
+        }
+
+        .big { display: block; font: 500 80px/1 var(--display); font-variant-numeric: tabular-nums; }
+        .label { display: block; margin-top: 4px; font-size: 14px; color: var(--text-3); }
+        .stack > div + div { margin-top: 32px; }
+        .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 16px; }
+        .pair .big { font-size: 64px; }
+        .rank { display: block; font-size: 13px; color: var(--accent-ink); }
+
+        .rows { list-style: none; margin: 0; padding: 0; }
+        .rows li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 12px 0;
+            border-bottom: 1px solid var(--hairline); font-size: 14px; }
+        .rows li > span:first-child { color: var(--text-2); }
+        .rows li > span:last-child { text-align: right; overflow-wrap: anywhere; }
+        .rows small { display: block; color: var(--text-3); font-size: 12px; }
+
+        .who { color: inherit; font: inherit; cursor: pointer; background: none; border: 0; padding: 0; text-decoration: none; }
+        .who:hover { color: var(--accent-ink); }
+
+        .bar { display: grid; grid-template-columns: 120px 1fr 24px; gap: 12px; align-items: center; padding: 6px 0; font-size: 13px; }
+        .bar i { display: block; height: 6px; border-radius: 3px; background: var(--text-3); }
+        .bar.first i { background: var(--accent); }
+        .bar span:last-child { text-align: right; font-family: var(--mono); }
+
+        .pick { width: 100%; box-sizing: border-box; height: 40px; margin-top: 32px; padding: 0 12px; border-radius: 8px;
+            border: 1px solid var(--hairline-strong); background: var(--bg); color: var(--text); font: inherit; }
+        .pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+        .chart { display: block; width: 100%; height: 160px; }
+        .caption { margin: 16px 0 0; font-size: 12px; color: var(--text-3); }
+        .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+        .actions a { text-decoration: none; }
+
+        .nav { display: flex; align-items: center; justify-content: space-between; width: min(440px, 100%); }
+        .nav .btn:disabled { visibility: hidden; }
+        .nav .count { font: 13px var(--mono); color: var(--text-3); }
+    </style>
+</head>
+
+<body>
+    <header class="topbar">
+        <div class="wrap topbar-in">
+            <h1 class="wordmark">KPFM <span>Recap</span></h1>
+            <div class="spacer"></div>
+            <a class="home" href="index.html">리더보드</a>
+            <button class="icon-btn" id="themeToggleBtn" type="button"></button>
+        </div>
+    </header>
+
+    <main class="stage">
+        <div class="progress" id="progress" aria-hidden="true"></div>
+        <div class="deck" id="deck" aria-live="polite"></div>
+        <datalist id="names"></datalist>
+        <div class="nav">
+            <button type="button" class="btn" id="prev">이전</button>
+            <span class="count" id="count"></span>
+            <button type="button" class="btn" id="next">다음</button>
+        </div>
+    </main>
+
+    <script>
+        const esc = UI.esc;
+        const $ = (id) => document.getElementById(id);
+        const short = (d) => (d ? d.slice(5).replace('-', '/') : '');
+        let avatars = {};   // 소문자 닉네임 -> { full, head } (avatars.py가 만든다. 없으면 그림 없이 동작)
+        const avatar = (nick) => avatars[String(nick).toLowerCase()] || {};
+        const face = (nick) => (avatar(nick).head ? `<img class="face" src="${esc(avatar(nick).head)}" alt="" draggable="false">` : '');
+        const who = (nick) => `<button type="button" class="who" data-player="${esc(nick)}">${face(nick)}${esc(nick)}</button>`;
+        const backdrop = (nick, strong) => (avatar(nick).full ? `<img class="avatar-bg${strong ? ' strong' : ''}" src="${esc(avatar(nick).full)}" alt="" draggable="false">` : '');
+        // 배경 그림(backgrounds/1~3.png). 표지만 선명하게, 나머지는 흐리게 크게 깐다
+        const ART = 3;
+        const art = (i, sharp) => `<div class="art" style="--art:url('backgrounds/${i % ART + 1}.png')"><i class="soft"></i>${sharp ? '<i class="sharp"></i>' : ''}</div>`;
+        const row = (label, value, note) => `<li><span>${label}</span><span>${value}${note ? `<small>${note}</small>` : ''}</span></li>`;
+        const when = (g) => [`${g.round}라운드`, short(g.date), esc(g.map || '')].filter(Boolean).join(' · ');
+        const big = (value, label, extra) => `<div><span class="big">${value}</span><span class="label">${label}</span>${extra || ''}</div>`;
+        let data = null, me = null, cards = [], at = 0;
+
+        // 판마다 KDR 막대. 점선이 1.0
+        function chart(series) {
+            const values = series.map(g => g.kills / Math.max(g.deaths, 1));
+            const top = Math.max(2, ...values);
+            const slot = 100 / Math.max(series.length, 12);
+            const bars = series.map((g, i) => {
+                const h = values[i] / top * 100;
+                return `<rect x="${i * slot}%" y="${100 - h}%" width="${slot * 0.7}%" height="${h}%" fill="var(${g.result === 'w' ? '--accent' : '--text-3'})"><title>${g.round}라운드 ${g.kills}/${g.deaths}</title></rect>`;
+            }).join('');
+            const y = 100 - 1 / top * 100;
+            return `<svg class="chart" role="img" aria-label="판별 KDR">${bars}<line x1="0" x2="100%" y1="${y}%" y2="${y}%" stroke="var(--hairline-strong)" stroke-dasharray="4 4"/></svg>`;
+        }
+
+        function seasonCards() {
+            const t = data.totals, r = data.records;
+            const max = data.maps.length ? data.maps[0].rounds : 1;
+            const period = data.dates
+                ? `${short(data.dates.from)} – ${short(data.dates.to)} · ${data.rounds.first}–${data.rounds.last}라운드`
+                : `${data.rounds.first}–${data.rounds.last}라운드`;
+            const records = [
+                row('한 판 최다 킬', `${who(r.mostKills.nickname)} ${r.mostKills.kills}킬`, when(r.mostKills)),
+                r.bestGameKdr ? row('한 판 최고 KDR', `${who(r.bestGameKdr.nickname)} ${r.bestGameKdr.kdr.toFixed(2)}`, `${r.bestGameKdr.kills}/${r.bestGameKdr.deaths} · ${when(r.bestGameKdr)}`) : '',
+                r.closestRound ? row('가장 접전', `${r.closestRound.phantom} : ${r.closestRound.ghost}`, when(r.closestRound)) : '',
+                r.longestWinStreak ? row('최다 연승', `${who(r.longestWinStreak.nickname)} ${r.longestWinStreak.wins}연승`) : '',
+            ].join('');
+            const pairs = [
+                r.topPair ? row('가장 자주 같은 팀', r.topPair.nicknames.map(who).join(' · '), `${r.topPair.games}판 ${r.topPair.wins}승`) : '',
+                r.bestPair ? row('승률 최고 조합', r.bestPair.nicknames.map(who).join(' · '), `${r.bestPair.games}판 ${r.bestPair.wins}승`) : '',
+            ].join('');
+            const board = (title, key, format, note) => `<h2>${title}</h2><ul class="rows">${data.leaders[key]
+                .map(x => `<li><span>${who(x.nickname)}</span><span>${format(x.value)}</span></li>`).join('')}</ul>${note ? `<p class="caption">${note}</p>` : ''}`;
+            const basis = `6판 이상 뛴 ${t.ranked}명 기준`;
+            return [
+                `<h3>KPFM<br>시즌 2 결산</h3><span class="label">${period}</span>
+                 <input class="pick" id="pick" list="names" placeholder="닉네임 (안 넣어도 됩니다)" aria-label="닉네임" autocomplete="off" value="${me ? esc(me.nickname) : ''}">`,
+                `<h2>이번 시즌</h2><div class="stack">${big(t.rounds, '라운드')}${big(t.kills.toLocaleString('ko-KR'), '킬')}${big(t.players, '명이 참가')}</div>`,
+                `<h2>많이 한 맵</h2>${data.maps.map((m, i) => `<div class="bar${i ? '' : ' first'}"><span>${esc(m.map)}</span><i style="width:${m.rounds / max * 100}%"></i><span>${m.rounds}</span></div>`).join('')}`,
+                `<h2>시즌 기록</h2><ul class="rows">${records}</ul>`,
+                pairs ? `<h2>조합</h2><ul class="rows">${pairs}</ul>` : '',
+                board('KDR', 'kdr', v => v.toFixed(2), basis),
+                board('승률', 'winrate', v => `${v.toFixed(1)}%`, basis),
+                board('많이 참여한 사람', 'games', v => `${v}판`),
+            ].filter(Boolean);
+        }
+
+        function playerCards(p) {
+            // 순위는 5위 안에 든 항목만 적는다
+            const rank = (key) => (p.ranks[key] && p.ranks[key].rank <= 5 ? `<span class="rank">${p.ranks[key].rank}위</span>` : '');
+            const people = [
+                p.mate ? row('가장 많이 같은 팀', who(p.mate.nickname), `${p.mate.games}판 ${p.mate.wins}승`) : '',
+                p.rival ? row('가장 많이 상대한 사람', who(p.rival.nickname), `상대로 ${p.rival.games}판 ${p.rival.wins}승`) : '',
+            ].join('');
+            return [
+                `<h2>여기부터는</h2><h3>${esc(p.nickname)}</h3><span class="label">의 시즌 2</span>`,
+                `<h2>뛴 판</h2><div class="stack">${big(p.games, `${p.wins}승 ${p.losses}패${p.draws ? ` ${p.draws}무` : ''}`, rank('games'))}${big(`${Math.round(p.winrate)}%`, '승률', rank('winrate'))}</div>`,
+                `<h2>킬과 데스</h2><div class="stack">${big(p.kdr.toFixed(2), `KDR · ${p.kills}킬 ${p.deaths}데스`, rank('kdr'))}${big(p.kpg, '판당 킬', rank('kpg'))}</div>`,
+                `<h2>가장 많이 잡은 판</h2>${big(p.bestGame.kills, `킬 · ${p.bestGame.deaths}데스`)}<span class="label">${when(p.bestGame)}</span>`,
+                p.bestMap ? `<h2>KDR이 가장 높은 맵</h2><h3>${esc(p.bestMap.map)}</h3><span class="label">KDR ${p.bestMap.kdr.toFixed(2)} · ${p.bestMap.games}판</span>` : '',
+                people ? `<h2>자주 만난 사람</h2><ul class="rows">${people}</ul>` : '',
+                `<h2>판별 KDR</h2>${chart(p.series)}<p class="caption">주황은 이긴 판, 점선은 1.0</p>`,
+                `<h2>정리</h2><h3>${esc(p.nickname)}</h3><div class="pair" style="margin-top:32px">
+                    ${big(p.games, '판', rank('games'))}${big(p.kdr.toFixed(2), 'KDR', rank('kdr'))}
+                    ${big(`${Math.round(p.winrate)}%`, '승률', rank('winrate'))}${big(UI.adjIndex(p.adj), '보정값', rank('adj'))}</div>
+                 <p class="caption">보정값은 100이 평균${p.ranked ? '' : ' · 6판 미만이라 순위 없음'}</p>
+                 <div class="actions"><a class="btn" href="user.html?nickname=${encodeURIComponent(p.nickname)}">전체 기록 보기</a><button type="button" class="btn" data-restart>처음부터</button></div>`,
+            ].filter(Boolean).map((html, i) => ({ html, back: backdrop(p.nickname, i === 0) }));
+        }
+
+        // 표지 → 시즌 전체 → (닉네임을 골랐으면) 개인 카드
+        function rebuild() {
+            const season = seasonCards().map((html, i) => ({ html, back: art(i, i === 0) }));
+            const own = me ? playerCards(me).map((c, i) => ({ html: c.html, back: art(i, false) + c.back })) : [];
+            cards = season.concat(own);
+        }
+
+        function show(index, direction) {
+            at = Math.max(0, Math.min(cards.length - 1, index));
+            const deck = $('deck');
+            const card = document.createElement('section');
+            card.className = `card${at ? '' : ' cover'}${direction ? ` in-${direction}` : ''}`;
+            card.dataset.theme = 'dark';   // 그림 위라서 밝은 테마에서도 어둡게
+            card.innerHTML = `${cards[at].back}<div class="body">${cards[at].html}</div>`;
+            const old = [...deck.children];
+            deck.appendChild(card);
+            old.forEach(el => {
+                if (!direction) { el.remove(); return; }
+                el.removeAttribute('id');
+                el.querySelectorAll('[id]').forEach(x => x.removeAttribute('id'));
+                el.classList.add(`out-${direction}`);
+                setTimeout(() => el.remove(), 260);
+            });
+            deck.classList.toggle('last', at === cards.length - 1);
+            $('progress').innerHTML = cards.map((_c, i) => `<i class="${i <= at ? 'on' : ''}"></i>`).join('');
+            $('count').textContent = `${at + 1} / ${cards.length}`;
+            $('prev').disabled = at === 0;
+            $('next').disabled = at === cards.length - 1;
+        }
+
+        const next = () => { if (at < cards.length - 1) show(at + 1, 'next'); };
+        const prev = () => { if (at > 0) show(at - 1, 'back'); };
+
+        function choose(name) {
+            const p = data.players[String(name).trim().toLowerCase()] || null;
+            if (p === me) return false;
+            me = p;
+            rebuild();
+            history.replaceState(null, '', p ? `?player=${encodeURIComponent(p.nickname)}` : location.pathname);
+            $('progress').innerHTML = cards.map((_c, i) => `<i class="${i <= at ? 'on' : ''}"></i>`).join('');
+            $('count').textContent = `${at + 1} / ${cards.length}`;
+            return true;
+        }
+
+        function wire() {
+            const deck = $('deck');
+            $('next').addEventListener('click', next);
+            $('prev').addEventListener('click', prev);
+            document.addEventListener('keydown', (e) => {
+                if (e.target.id === 'pick') { if (e.key === 'Enter') next(); return; }
+                if (e.key === 'ArrowRight' || (e.key === ' ' && !e.target.closest('button, a'))) { e.preventDefault(); next(); }
+                else if (e.key === 'ArrowLeft') prev();
+            });
+            deck.addEventListener('input', (e) => { if (e.target.id === 'pick') choose(e.target.value); });
+
+            // 밀기: 손가락이나 마우스로 64px 넘게 옮기면 넘긴다
+            let start = null, swiped = false;
+            deck.addEventListener('pointerdown', (e) => {
+                start = e.target.closest('input, button, a') ? null : { x: e.clientX, y: e.clientY, card: e.target.closest('.card') };
+                swiped = false;
+            });
+            deck.addEventListener('pointermove', (e) => {
+                if (!start || !e.buttons) return;
+                const dx = e.clientX - start.x;
+                if (start.card) start.card.style.transform = `translateX(${dx}px) rotate(${dx / 40}deg)`;
+            });
+            const release = (e) => {
+                if (!start) return;
+                const dx = e.clientX - start.x;
+                const { card } = start;
+                start = null;
+                swiped = Math.abs(dx) > 8;
+                if (dx < -64 && at < cards.length - 1) next();
+                else if (dx > 64 && at > 0) prev();
+                else if (card) card.style.transform = '';
+            };
+            deck.addEventListener('pointerup', release);
+            deck.addEventListener('pointercancel', () => { if (start?.card) start.card.style.transform = ''; start = null; });
+
+            // 누르면 넘긴다: 왼쪽 3분의 1은 이전, 나머지는 다음
+            deck.addEventListener('click', (e) => {
+                const person = e.target.closest('[data-player]');
+                if (person) {
+                    choose(person.dataset.player);
+                    show(seasonCards().length, 'next');
+                    return;
+                }
+                if (e.target.closest('[data-restart]')) { show(0, 'back'); return; }
+                if (swiped || e.target.closest('input, button, a')) return;
+                const box = deck.getBoundingClientRect();
+                if (e.clientX - box.left < box.width / 3) prev(); else next();
+            });
+        }
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            try {
+                const res = await fetch(`recap.json?timestamp=${Date.now()}`);
+                if (!res.ok) throw new Error(res.status);
+                data = await res.json();
+            } catch (err) {
+                console.error(err);
+                $('deck').innerHTML = '<section class="card"><div class="body">데이터 로딩 실패</div></section>';
+                return;
+            }
+            avatars = await fetch(`avatars.json?timestamp=${Date.now()}`).then(res => (res.ok ? res.json() : {})).catch(() => ({}));
+            $('names').innerHTML = Object.values(data.players).map(p => `<option value="${esc(p.nickname)}">`).join('');
+            const asked = new URLSearchParams(location.search).get('player');
+            me = asked ? data.players[asked.trim().toLowerCase()] || null : null;
+            rebuild();
+            wire();
+            show(0);
+        });
+    </script>
+</body>
+
+</html>

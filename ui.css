@@ -3,7 +3,7 @@
    방향: 정확하고 건조한 스코어보드. 표면은 따뜻한 그라파이트(다크)와 종이색(라이트)의 중립 단계 하나,
    액센트는 주황 하나를 선택, 주요 행동, 핵심 수치에만 쓴다. */
 
-:root {
+:root, [data-theme="dark"] {
     color-scheme: dark;
 
     --font: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif;
@@ -153,6 +153,17 @@ a {
 .topbar {
     background: var(--deep);
     border-bottom: 1px solid var(--hairline);
+}
+
+.recap-link {
+    color: var(--text-2);
+    font-size: 13px;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.recap-link:hover {
+    color: var(--text);
 }
 
 .topbar-in {
